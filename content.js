@@ -57,7 +57,10 @@
   // Mouse movement and typing are the spec's "scroll, move the mouse or type"
   // signals; wheel/click/touch are the same kind of input on touchpads and
   // phones. We only note THAT input happened, never what it was.
-  for (const type of ['mousemove', 'wheel', 'keydown', 'click', 'touchstart']) {
+  // touchmove matters (B3): on touchscreens a long drag can scroll without
+  // firing many `scroll` events mid-gesture, and touchstart alone would look
+  // idle after 30s of continuous dragging.
+  for (const type of ['mousemove', 'wheel', 'keydown', 'click', 'touchstart', 'touchmove']) {
     document.addEventListener(type, reportActivity, { passive: true });
   }
   // Scroll events do not bubble from inner elements, so listen during the
