@@ -134,6 +134,39 @@ console.table(
 
 End reasons: `idle` (no input for the idle timeout), `tab_switch`, `navigation`, `window_blur`, `locked`, `tab_closed`, `window_closed`, `restart_recovery` (browser/worker restarted mid-session; end = last confirmed activity).
 
+## Stage 3: labeling, topics, and (optional) AI
+
+Sessions now get a label — **productive**, **neutral**, or **distracting** — judged against the topics you choose. Everything still lives only in this browser; nothing syncs yet.
+
+In the popup:
+
+- **Standing topics** — your long-term interests. Give each a name and search words (e.g. name `Programming`, words `javascript, coding, python`).
+- **Today's topics** — tick which standing topics are active today (today's "goals"), and/or add **one-off words** that only apply to today (they vanish tomorrow).
+- **Today's sessions** — each finished session shows its duration, its label, and a small source tag (`correction` = you fixed it, `rule` = built-in rule, `cache`/`ai`, `pending` = waiting for AI). The three buttons set the label; your choice is remembered for that site — or, on YouTube, **for that channel only** — and past sessions from the same site/channel are relabeled too.
+
+How a label is decided, in order: your corrections → built-in rules (topic-word match in the title/URL; known dev/learning sites like GitHub/Stack Overflow/MDN count as productive while a topic is active; known entertainment/social sites count as distracting when nothing matches) → cached AI answers → AI. A YouTube video is only ever "productive" when it matches an active topic or you corrected its channel; otherwise the AI (or neutral, when signed out / AI unavailable) decides between distracting and neutral. Signed out still gives you corrections, rules, and cache — only AI is skipped.
+
+### Optional: enable AI labeling (free tier, ~5 minutes)
+
+AI runs in a Supabase **Edge Function** so the API key stays on the server — never in the extension, never in git. Only signed-in users can call it.
+
+1. Go to [Google AI Studio](https://aistudio.google.com/) → **Get API key** → create a key. The free tier needs no billing card; Flash-Lite-class models are reported at roughly **500 requests/day** free (limits change — check the model page in AI Studio; the quota resets at midnight Pacific). If your key's model was renamed, see the `GEMINI_MODEL` note below.
+2. Store the key as a Supabase secret (once — `login`/`link` from step 8 if you haven't yet):
+   ```bash
+   npx supabase secrets set GEMINI_API_KEY=YOUR_KEY_HERE
+   ```
+3. Deploy the function committed in this repo:
+   ```bash
+   npx supabase functions deploy label-session
+   ```
+4. Test: sign in to the extension, browse a site that no rule covers for a minute, end the session (switch tab), then open the popup — that session's source tag should read `ai` (later visits show `cache`).
+
+Notes:
+
+- The function only ever receives the **domain, page title, active topic names, and search words** — never the full URL and never page text.
+- Wrong/renamed model? Change it without touching code: `npx supabase secrets set GEMINI_MODEL=<model-id-from-ai-studio>`. To swap providers entirely, edit `supabase/functions/label-session/index.ts` (the provider call is one isolated block) and redeploy.
+- If AI is unavailable (not deployed, quota spent, offline), labels simply stay `neutral`/`pending` and are retried next time you open the popup while signed in (max 20 AI calls per open).
+
 ---
 
 ## Troubleshooting
