@@ -100,6 +100,40 @@ npx supabase db push --remote
 
 You will be asked for your database password (the one you chose when creating the Supabase project). `--remote` is required with Supabase CLI v3 to target your hosted project rather than a local one. Note that this CLI version generates `supabase/config.jsonc` instead of the `config.toml` shown in older tutorials — both are the Supabase config folder.
 
+## Stage 2: active time tracking (local only)
+
+The extension now records how long you spend on each active http(s) tab — stored **only in this browser** (`chrome.storage.local`); nothing is uploaded yet (sync comes in a later stage). After loading or reloading the extension it works immediately. The only optional setting:
+
+- **Idle timeout:** `IDLE_TIMEOUT_MINUTES` in `config.js` (default `3`). A reading session ends that many minutes after your last scroll / mouse-move / typing, and the recorded end time is the moment of that last input — idle minutes are never counted. A playing video counts without any input; pausing restarts the idle countdown from the pause moment.
+
+Your sessions stop on tab switch, navigation, window blur, screen lock, and tab/window close. If Chrome closes (or the background worker stops) mid-session, the session is recovered ending at your **last confirmed activity** — never at the restart time.
+
+New permissions, and why: `tabs` (title/URL of the active tab), `idle` (detect screen lock), `alarms` (the idle timer, which survives the background worker sleeping), plus a content script on http(s) pages that reports only *that* you scrolled/moved/typed and whether a video is playing — it never reads or stores page text.
+
+### Inspect your saved sessions
+
+Finished sessions are stored grouped by day under `sessions:YYYY-MM-DD` keys (newest 20,000 kept — roughly 4–6 MB of the 10 MB local-storage quota). To look at them: go to `chrome://extensions`, click **service worker** on the Voidless card to open its console, and paste:
+
+```js
+const all = await chrome.storage.local.get(null);
+const sessions = Object.keys(all)
+  .filter((k) => k.startsWith('sessions:'))
+  .sort()
+  .flatMap((k) => all[k]);
+console.table(
+  sessions.map((s) => ({
+    domain: s.domain,
+    title: s.title,
+    start: new Date(s.start).toLocaleTimeString(),
+    end: new Date(s.end).toLocaleTimeString(),
+    mins: Math.round((s.end - s.start) / 60000),
+    reason: s.reason,
+  }))
+);
+```
+
+End reasons: `idle` (no input for the idle timeout), `tab_switch`, `navigation`, `window_blur`, `locked`, `tab_closed`, `window_closed`, `restart_recovery` (browser/worker restarted mid-session; end = last confirmed activity).
+
 ---
 
 ## Troubleshooting

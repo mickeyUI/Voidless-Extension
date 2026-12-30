@@ -4,6 +4,14 @@
 // Everything is event-driven: no setInterval, no polling, no always-running loops.
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+import { initTracker } from './tracker.js';
+
+// Stage 2: start the local active-time tracker. It registers its own Chrome
+// event listeners (tabs, windows, idle, alarms, content-script messages) and
+// reconciles any session left open by a previous worker/browser lifetime.
+// Sign-in above is unaffected: tracking is local-only for now and runs
+// whether or not the user is signed in.
+initTracker();
 
 // Key used to store the Supabase session in this extension's private Chrome storage.
 const SESSION_KEY = 'supabaseSession';
