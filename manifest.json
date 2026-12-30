@@ -8,7 +8,23 @@
 
   "permissions": [
     "identity",
-    "storage"
+    "storage",
+    "tabs",
+    "idle",
+    "alarms"
+  ],
+
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
   ],
 
   "host_permissions": [
