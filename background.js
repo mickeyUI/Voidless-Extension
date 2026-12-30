@@ -96,6 +96,10 @@ async function getSession() {
 async function signIn() {
   // Chrome derives this redirect URL from the extension's ID. It must be added
   // to Supabase -> Authentication -> URL Configuration -> Redirect URLs.
+  // Microsoft Edge derives the exact same URL for the same pinned ID, so one
+  // registration covers both browsers. This flow also works in Edge because
+  // launchWebAuthFlow is standard Chromium — unlike Chrome's getAuthToken API,
+  // which Edge does not support and which this extension deliberately avoids.
   const redirectTo = chrome.identity.getRedirectURL();
 
   // Supabase brokers the Google sign-in and redirects back to `redirectTo`
