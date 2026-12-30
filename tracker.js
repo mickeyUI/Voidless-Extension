@@ -114,6 +114,13 @@ function bounded(text, maxChars) {
   return typeof text === 'string' ? text.slice(0, maxChars) : '';
 }
 
+// URL without its #fragment. Two URLs equal after stripping are the same
+// page — only the in-page anchor changed (B2).
+function withoutHash(url) {
+  const i = url.indexOf('#');
+  return i === -1 ? url : url.slice(0, i);
+}
+
 // Local calendar day of a timestamp -> bucket key, e.g. sessions:2026-12-30.
 // ISO dates sort lexicographically, which the pruning logic relies on.
 function dayBucketKey(timestamp) {
@@ -370,11 +377,21 @@ async function handleTabUpdated(tabId, changeInfo, tab) {
   if (!current || tabId !== current.tabId) return;
   if (!tab.active || tab.windowId !== focusedWindowId) return;
   if (changeInfo.url && changeInfo.url !== current.url) {
-    // Real navigation to a new page: close this session, open the next.
-    // (A reload of the same URL keeps the session — only title refreshes.)
-    await endCurrentSession('navigation', Date.now());
-    await startSessionForTab(tab);
-  } else if (changeInfo.title && changeInfo.title !== current.title) {
+    if (withoutHash(changeInfo.url) === withoutHash(current.url)) {
+      // Hash-only jump (table-of-contents anchor, etc.): same page (B2).
+      // Keep the session; just track the new URL and fall through to the
+      // title refresh below.
+      current.url = bounded(changeInfo.url, MAX_URL_CHARS);
+      await saveOpenSession();
+    } else {
+      // Real navigation to a new page: close this session, open the next.
+      // (A reload of the same URL keeps the session — only title refreshes.)
+      await endCurrentSession('navigation', Date.now());
+      await startSessionForTab(tab);
+      return; // the new session already carries the tab's current title
+    }
+  }
+  if (changeInfo.title && current && changeInfo.title !== current.title) {
     current.title = bounded(changeInfo.title, MAX_TITLE_CHARS);
     await saveOpenSession();
   }
