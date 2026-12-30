@@ -1,0 +1,9 @@
+{
+  "name": "voidless-extension",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Voidless Chrome extension and shared Supabase schema",
+  "devDependencies": {
+    "supabase": "^3.8.0"
+  }
+}

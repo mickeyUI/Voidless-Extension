@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Voidless",
+  "version": "1.0.0",
+  "description": "Productivity tracker for students and developers.",
+
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAiPwMSod9GRaHC8fP2oCVdnR+bVEFNF9vZJdzp04yrgoFdeK/C88Q6bMFRs4Oyk2VnhbtdEtoYsVmo1m9cRT7Irjqxzr3O2+D4u8hWyD9nSItXsmqh3MW1k5W3pzGFtXqGKMXiA2iLuZ6wzcYVPwr/xi0Ob1sHj90j6gbZAUaQIwYOX99PZ+etQjMo635OCZYva5k+7y0l9ewpK3yvM/wDQCTfk/jLvqV260hTB7yvhLL8i9uYw/LlumEx2gzXbxLZ2rklDdfGqWiUv3+oRmcGSyeGcUErkBdRW45oFMbvEXO+jB8oAYRTeH+8bBk1Wxh9vilQIdZWjxktTx+ZIdEjwIDAQAB",
+
+  "permissions": [
+    "identity",
+    "storage"
+  ],
+
+  "host_permissions": [
+    "https://*.supabase.co/*"
+  ],
+
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+
+  "action": {
+    "default_popup": "popup.html"
+  }
+}

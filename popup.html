@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Voidless</title>
+    <style>
+      /* Self-contained styles: no external fonts or stylesheets to download. */
+      body {
+        margin: 0;
+        min-width: 240px;
+        padding: 16px;
+        font: 14px/1.4 system-ui, -apple-system, sans-serif;
+        color: #e8e8ef;
+        background: #14141c;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+      }
+      #status {
+        margin: 0 0 12px;
+        color: #b4b4c6;
+        word-break: break-word;
+      }
+      button {
+        width: 100%;
+        padding: 9px 12px;
+        border: 0;
+        border-radius: 6px;
+        background: #5b5bd6;
+        color: #fff;
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        background: #6c6ce6;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      [hidden] {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Voidless</h1>
+      <p id="status" role="status">Loading…</p>
+      <button id="sign-in" type="button" hidden>Sign in with Google</button>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
