@@ -2,6 +2,8 @@
 //
 // It records LOCAL sessions for the active tab of the focused window:
 //   { domain, url, title, start, end, reason }   (times are epoch-ms)
+// Stage 3 adds: label + labelSrc (from labeler.js) and, on YouTube,
+// channel (the channel id/handle reported by content.js).
 //
 // Rules implemented here (see content.js for the page-side signals):
 //   * A session is open only for the active http(s) tab of the focused window.
@@ -28,6 +30,16 @@
 // MAX_FINISHED_SESSIONS are kept; the oldest days are dropped whole.
 
 import * as config from './config.js';
+// Stage 3: the labeling pipeline (corrections → rules → cache → AI) lives in
+// labeler.js and is shared with the popup. The tracker only asks it to label
+// each finished record (and, best-effort, to upgrade it with AI right after).
+import {
+  classifySync,
+  loadLabelContext,
+  localDayKey,
+  patchRecordInBucket,
+  tryAiUpgrade,
+} from './labeler.js';
 
 // NOTE: namespace import on purpose. config.js is the user's local, gitignored
 // file; older copies won't export IDLE_TIMEOUT_MINUTES yet. A named import of
@@ -127,6 +139,15 @@ function dayBucketKey(timestamp) {
   const d = new Date(timestamp);
   const pad = (n) => String(n).padStart(2, '0');
   return `${DAY_BUCKET_PREFIX}${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// A channel identity from the content script is a YouTube channel id
+// ("UC..." ) or handle ("@name..."): letters, digits, '.', '_', '-', with an
+// optional leading '@'. Anything else is ignored. Length-capped like titles.
+function sanitizeChannel(value) {
+  if (typeof value !== 'string') return null;
+  const channel = value.trim().slice(0, 64);
+  return /^@?[A-Za-z0-9_.\-]+$/.test(channel) && channel.length >= 2 ? channel : null;
 }
 
 // Trust, but clamp, timestamps arriving from the content script: they should
@@ -241,10 +262,36 @@ async function finishOpenSession(open, reason, endAt) {
     end: endAt,
     reason,
   };
+  if (open.channel) record.channel = open.channel;
   if (record.end - record.start >= MIN_SESSION_MS) {
+    // Stage 3 labeling, judged against the topics active on the START day.
+    // Local stages (corrections → rules → cache) decide immediately; if they
+    // can't, the record is stored as provisional neutral/'ai-pending' and an
+    // AI upgrade is attempted right after (best-effort — the popup backfill
+    // retries anything the sleeping worker didn't finish).
+    const ctx = await loadLabelContext(localDayKey(record.start));
+    const decided = classifySync(record, ctx);
+    if (decided) {
+      record.label = decided.label;
+      record.labelSrc = decided.labelSrc;
+    } else {
+      record.label = 'neutral'; // provisional until the AI stage answers
+      record.labelSrc = 'ai-pending';
+    }
     await appendFinishedRecord(record);
+    if (!decided) scheduleAiUpgrade(record, ctx);
   }
   await chrome.storage.local.remove(OPEN_SESSION_KEY);
+}
+
+// Fire-and-forget AI upgrade for a just-stored pending record: ask the Edge
+// Function, then patch the label into its day bucket. Deliberately NOT
+// awaited by the caller — the worker may fall asleep mid-flight, which is
+// fine: the record stays 'ai-pending' and the popup backfill retries it.
+function scheduleAiUpgrade(record, ctx) {
+  tryAiUpgrade(record, ctx)
+    .then((ai) => (ai ? patchRecordInBucket(record, ai) : undefined))
+    .catch(() => {});
 }
 
 // --- Session lifecycle ------------------------------------------------------
@@ -281,6 +328,10 @@ async function startSessionForTab(tab, startAt = Date.now()) {
     start: startAt,
     lastActivity: startAt,
     videoPlaying: false,
+    // Stage 3: YouTube channel id/handle, filled in when the content script
+    // reports it (null everywhere else). Persisted with the open session so
+    // crash recovery keeps it.
+    channel: null,
   };
   await saveOpenSession();
   armIdleAlarm();
@@ -461,6 +512,7 @@ const CONTENT_MESSAGE_TYPES = new Set([
   'VIDEO_PLAYING',
   'VIDEO_PAUSED',
   'VIDEO_HEARTBEAT',
+  'YT_CHANNEL', // Stage 3: YouTube channel id/handle from content.js
 ]);
 
 async function handleContentMessage(message, sender) {
@@ -511,6 +563,26 @@ async function handleContentMessage(message, sender) {
         if (at > current.lastActivity) current.lastActivity = at;
         await saveOpenSession();
         armIdleAlarm();
+      }
+      break;
+    }
+    case 'YT_CHANNEL': {
+      // Stage 3: content.js identified this video's channel. Store it on the
+      // open session (persisted, so recovery keeps it) for labeling and for
+      // per-channel corrections. Same sender guards as ACTIVITY.
+      const channel = sanitizeChannel(message.channel);
+      if (!channel) break;
+      if (isTrackedTab) {
+        if (current.channel !== channel) {
+          current.channel = channel;
+          await saveOpenSession();
+        }
+      } else if (isResumableTab) {
+        await startSessionForTab(tab, at);
+        if (current && current.channel !== channel) {
+          current.channel = channel;
+          await saveOpenSession();
+        }
       }
       break;
     }

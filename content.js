@@ -7,7 +7,11 @@
 //      and paused time does not.
 //
 // PRIVACY: this script never reads page text, never looks at what was typed,
-// and never stores anything. It sends only a message type and a timestamp.
+// and never stores anything. It sends only message types and timestamps —
+// plus, since Stage 3, the YouTube CHANNEL ID/HANDLE read from the channel
+// link on watch pages, so label corrections can be remembered per channel.
+// That is the single piece of page metadata this script reports, and it is
+// an identity (like a domain), not content.
 // Everything here is event-driven: listeners fire on real events, and the one
 // interval below exists only while a video is playing (a 60s heartbeat, used
 // for crash recovery — see tracker.js). No polling of the page happens.
@@ -30,9 +34,11 @@
   // extension was reloaded while this page stayed open, our connection is
   // dead and sendMessage can throw synchronously ("context invalidated") —
   // the page simply gets a fresh copy of this script on next load, so ignore.
-  function send(type) {
+  function send(type, channel) {
     try {
-      const reply = chrome.runtime.sendMessage({ type, at: Date.now() });
+      const message = { type, at: Date.now() };
+      if (channel) message.channel = channel; // YT_CHANNEL only (Stage 3)
+      const reply = chrome.runtime.sendMessage(message);
       // sendMessage returns a promise in MV3; swallow rejections quietly.
       if (reply && typeof reply.catch === 'function') reply.catch(() => {});
     } catch {
@@ -75,8 +81,10 @@
       lastActivitySentAt = Date.now();
       send('ACTIVITY');
     } else {
-      // Back visible: prune any video entries left stale while hidden (B1).
+      // Back visible: prune any video entries left stale while hidden (B1),
+      // and re-detect the YouTube channel in case the page navigated (Stage 3).
       pruneStaleVideos();
+      detectYouTubeChannel();
     }
   });
   window.addEventListener('pagehide', () => send('ACTIVITY'));
@@ -166,4 +174,38 @@
     if (!video.paused && !video.ended) playingVideos.add(video);
   }
   if (playingVideos.size > 0) refreshVideoState();
+
+  // --- YouTube channel identity (Stage 3) -----------------------------------
+  // Label corrections on YouTube are remembered PER CHANNEL, so the tracker
+  // needs the channel's stable identity: its ID (/channel/UC...) or handle
+  // (/@name...) from the channel link on the watch page. We read ONLY that
+  // href — no channel name, no page text — and report it once per change.
+  // `undefined` means "not reported yet", so the first successful detection
+  // always sends. If detection later fails we send nothing (the tracker
+  // keeps the last known channel until a new one is found).
+  let lastReportedChannel;
+
+  function detectYouTubeChannel() {
+    if (!/(^|\.)youtube\.com$/i.test(location.hostname)) return;
+    const link =
+      document.querySelector(
+        'ytd-video-owner-renderer a.yt-simple-endpoint[href*="/channel/"], ' +
+          'ytd-video-owner-renderer a.yt-simple-endpoint[href^="/@"]'
+      ) || document.querySelector('#owner a[href*="/channel/"], #owner a[href^="/@"]');
+    if (!link) return;
+    const href = link.getAttribute('href') || '';
+    const match = href.match(/\/(channel\/[\w-]+|@[\w.\-]+)/);
+    if (!match) return;
+    const channel = match[1];
+    if (channel !== lastReportedChannel) {
+      lastReportedChannel = channel;
+      send('YT_CHANNEL', channel);
+    }
+  }
+
+  // YouTube is a single-page app: navigating to another video fires this
+  // event instead of reloading us. Also check once at load (document_idle),
+  // and again whenever the tab becomes visible (see visibilitychange above).
+  document.addEventListener('yt-navigate-finish', detectYouTubeChannel);
+  detectYouTubeChannel();
 })();
