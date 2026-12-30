@@ -24,7 +24,7 @@ Leave the placeholder values for now — you only need the file to exist so Chro
 
 ## 3. Load the extension and check its ID
 
-1. Open Chrome and go to `chrome://extensions`.
+1. Open Chrome and go to `chrome://extensions` (Microsoft Edge: `edge://extensions` — the rest of this guide is identical).
 2. Turn on **Developer mode** (toggle in the top right).
 3. Click **Load unpacked** and select this project folder.
 4. On the Voidless card, check the **ID**: `bkileppeceioopopcdgohanmmjllhpfm`. You will use it in step 5.
@@ -145,3 +145,4 @@ End reasons: `idle` (no input for the idle timeout), `tab_switch`, `navigation`,
 | "Authorization page could not be loaded" | Check that Google is enabled in Supabase with the correct Client ID/Secret, and reload the extension after editing `config.js`. |
 | Sign-in window closes immediately | Check the ID on the `chrome://extensions` card is `bkileppeceioopopcdgohanmmjllhpfm` and that the `"key"` field is still in `manifest.json`; update the Supabase Redirect URL if it differs. |
 | Extension fails to load with a `config.js` error | Run `cp config.example.js config.js` in the project folder. |
+| Using Microsoft Edge | Use `edge://extensions` instead of `chrome://extensions` everywhere in this guide. Same pinned ID (`bkileppeceioopopcdgohanmmjllhpfm`) and same redirect URLs — no extra setup. Tracked sessions are stored per browser until sync arrives, so Edge data will not show up in Chrome yet. |
