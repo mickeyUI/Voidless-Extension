@@ -141,13 +141,13 @@ function dayBucketKey(timestamp) {
   return `${DAY_BUCKET_PREFIX}${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-// A channel identity from the content script is a YouTube channel id
-// ("UC..." ) or handle ("@name..."): letters, digits, '.', '_', '-', with an
-// optional leading '@'. Anything else is ignored. Length-capped like titles.
+// A channel identity from the content script is "channel/<id>" (the full
+// path segment from the channel link) or a handle ("@name..."). Anything
+// else is ignored. Length-capped like titles.
 function sanitizeChannel(value) {
   if (typeof value !== 'string') return null;
   const channel = value.trim().slice(0, 64);
-  return /^@?[A-Za-z0-9_.\-]+$/.test(channel) && channel.length >= 2 ? channel : null;
+  return /^(channel\/[A-Za-z0-9_\-]+|@[A-Za-z0-9_.\-]+)$/.test(channel) ? channel : null;
 }
 
 // Trust, but clamp, timestamps arriving from the content script: they should
