@@ -268,7 +268,10 @@ function clearIdleAlarm() {
 // after an idle-ended session passes its own activity timestamp instead.
 async function startSessionForTab(tab, startAt = Date.now()) {
   if (!tab || !isTrackableUrl(tab.url)) return;
-  if (current && current.tabId === tab.id && current.url === tab.url) return;
+  // Compare the BOUNDED url (B4): stored urls are truncated at MAX_URL_CHARS,
+  // so comparing against the raw tab.url would never match for very long
+  // URLs and their sessions would fragment on every restart.
+  if (current && current.tabId === tab.id && current.url === bounded(tab.url, MAX_URL_CHARS)) return;
   current = {
     tabId: tab.id,
     windowId: tab.windowId,
@@ -340,7 +343,8 @@ async function reconcileOnStartup() {
   // The resumed session is for a different page than the one now visible
   // (user navigated/switched while we slept): close it at its last confirmed
   // activity, per the recovery rule, then track what is actually on screen.
-  if (current && (current.tabId !== tab.id || current.url !== tab.url)) {
+  // Bounded comparison for the same reason as in startSessionForTab (B4).
+  if (current && (current.tabId !== tab.id || current.url !== bounded(tab.url, MAX_URL_CHARS))) {
     await endCurrentSession('restart_recovery', current.lastActivity);
   }
 
@@ -376,14 +380,15 @@ async function handleTabActivated(tabId, windowId) {
 async function handleTabUpdated(tabId, changeInfo, tab) {
   if (!current || tabId !== current.tabId) return;
   if (!tab.active || tab.windowId !== focusedWindowId) return;
-  if (changeInfo.url && changeInfo.url !== current.url) {
-    if (withoutHash(changeInfo.url) === withoutHash(current.url)) {
+  if (changeInfo.url) {
+    const nextUrl = bounded(changeInfo.url, MAX_URL_CHARS); // B4: compare bounded forms
+    if (nextUrl !== current.url && withoutHash(nextUrl) === withoutHash(current.url)) {
       // Hash-only jump (table-of-contents anchor, etc.): same page (B2).
       // Keep the session; just track the new URL and fall through to the
       // title refresh below.
-      current.url = bounded(changeInfo.url, MAX_URL_CHARS);
+      current.url = nextUrl;
       await saveOpenSession();
-    } else {
+    } else if (nextUrl !== current.url) {
       // Real navigation to a new page: close this session, open the next.
       // (A reload of the same URL keeps the session — only title refreshes.)
       await endCurrentSession('navigation', Date.now());
