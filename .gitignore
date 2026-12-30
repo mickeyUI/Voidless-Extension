@@ -1,0 +1,10 @@
+# Installed npm packages (the Supabase CLI lives here; regenerate with `npm install`).
+node_modules/
+
+# Local Supabase project URL and anon key. This file is created by copying
+# config.example.js -> config.js and filling in your own project values.
+# Keeping it out of Git means your project reference is never published.
+config.js
+
+# Supabase CLI local state (credentials, linked project reference).
+.supabase/
