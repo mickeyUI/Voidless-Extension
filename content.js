@@ -71,6 +71,9 @@
     if (document.visibilityState === 'hidden') {
       lastActivitySentAt = Date.now();
       send('ACTIVITY');
+    } else {
+      // Back visible: prune any video entries left stale while hidden (B1).
+      pruneStaleVideos();
     }
   });
   window.addEventListener('pagehide', () => send('ACTIVITY'));
@@ -85,7 +88,14 @@
 
   function startHeartbeat() {
     if (heartbeatTimer !== null) return;
-    heartbeatTimer = setInterval(() => send('VIDEO_HEARTBEAT'), VIDEO_HEARTBEAT_MS);
+    heartbeatTimer = setInterval(() => {
+      // Re-check reality on every tick (B1): SPA sites like YouTube swap the
+      // <video> element on navigation without pausing the old one, which
+      // would otherwise leave a phantom "playing" entry here forever —
+      // heartbeating watch time for a video that is not on screen any more.
+      pruneStaleVideos();
+      if (playingVideos.size > 0) send('VIDEO_HEARTBEAT');
+    }, VIDEO_HEARTBEAT_MS);
   }
 
   function stopHeartbeat() {
@@ -93,6 +103,20 @@
       clearInterval(heartbeatTimer);
       heartbeatTimer = null;
     }
+  }
+
+  // Forget videos that have stopped being a current, playing element:
+  // removed from the DOM (SPA navigation), paused, or ended (B1). Runs on
+  // each heartbeat tick and when the tab becomes visible again.
+  function pruneStaleVideos() {
+    let changed = false;
+    for (const video of [...playingVideos]) {
+      if (!document.contains(video) || video.paused || video.ended) {
+        playingVideos.delete(video);
+        changed = true;
+      }
+    }
+    if (changed) refreshVideoState();
   }
 
   // Reconcile a play/pause change: announce only the 0 -> 1 and 1 -> 0
@@ -116,6 +140,7 @@
   }
 
   function onMediaEvent(event) {
+    pruneStaleVideos(); // drop stale entries before applying this event (B1)
     const video = event.target;
     if (event.type === 'play') {
       if (!playingVideos.has(video)) {
