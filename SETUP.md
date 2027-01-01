@@ -102,7 +102,7 @@ You will be asked for your database password (the one you chose when creating th
 
 ## Stage 2: active time tracking (local only)
 
-The extension now records how long you spend on each active http(s) tab — stored **only in this browser** (`chrome.storage.local`); nothing is uploaded yet (sync comes in a later stage). After loading or reloading the extension it works immediately. The only optional setting:
+The extension now records how long you spend on each active http(s) tab — stored locally first (`chrome.storage.local`, works offline and signed out); Stage 4 sync (below) uploads copies to Supabase when you're signed in. After loading or reloading the extension it works immediately. The only optional setting:
 
 - **Idle timeout:** `IDLE_TIMEOUT_MINUTES` in `config.js` (default `3`). A reading session ends that many minutes after your last scroll / mouse-move / typing, and the recorded end time is the moment of that last input — idle minutes are never counted. A playing video counts without any input; pausing restarts the idle countdown from the pause moment.
 
@@ -136,7 +136,7 @@ End reasons: `idle` (no input for the idle timeout), `tab_switch`, `navigation`,
 
 ## Stage 3: labeling, topics, and (optional) AI
 
-Sessions now get a label — **productive**, **neutral**, or **distracting** — judged against the topics you choose. Everything still lives only in this browser; nothing syncs yet.
+Sessions now get a label — **productive**, **neutral**, or **distracting** — judged against the topics you choose. Labels are decided locally in this browser; Stage 4 sync (below) uploads the results when you're signed in.
 
 In the popup:
 
@@ -167,6 +167,28 @@ Notes:
 - Wrong/renamed model? Change it without touching code: `npx supabase secrets set GEMINI_MODEL=<model-id-from-ai-studio>`. To swap providers entirely, edit `supabase/functions/label-session/index.ts` (the provider call is one isolated block) and redeploy.
 - If AI is unavailable (not deployed, quota spent, offline), labels simply stay `neutral`/`pending` and are retried next time you open the popup while signed in (max 20 AI calls per open).
 
+## Stage 4: sync and the daily log
+
+Sessions, standing topics, and label corrections now sync to Supabase in the background when you're signed in. Tracking stays **offline-first**: everything is stored locally first and works signed out or offline; sync only uploads when it can, and retries when you're back online. One-off topics never leave this device.
+
+**One extra database step:** Stage 4 adds columns (`sessions.end_reason/label_src/channel`, `topics.words/archived`, and a unique index for label corrections) in a NEW migration, `supabase/migrations/20261230120000_stage4_sync.sql`. The already-applied base migration is untouched. Apply the new one the same way as step 8:
+
+```bash
+npx supabase db push --remote
+```
+
+Until you run that, the extension still syncs — it automatically falls back to the original columns (sessions get id/user/device/domain/title/label/topic/times; topics sync without their words). Once the migration is applied, the next sync starts sending the extra columns with no code change.
+
+How sync behaves:
+
+- **Triggers:** ~30 seconds after a session finishes, when you open the popup or the daily log, right after sign-in, when the browser comes back online, every 30 minutes as a backstop, and whenever you click **Sync now**. Failures retry with backoff (1 → 2 → 5 → 15 → 60 minutes).
+- **Exactly once:** each session has a stable id and uploads as an upsert on that id, so a retry after a dropped connection updates the same Supabase row instead of duplicating it. Sessions that later change label (AI upgrade, your correction) upload again with the new label.
+- **What uploads:** for sessions, the **domain** (in the `source` column — that column will hold the app name for Android rows later), title, label + which stage decided it (`label_src`), matched topic, times, end reason, and YouTube channel when known. **The full URL is never uploaded.** Sessions still waiting for AI (`pending`) upload only once their label is final.
+- **Attribution:** sessions finished signed-out (or before Stage 4) upload under your account when you sign in — unless more than one Google account has ever used this browser, in which case the popup shows a banner and **nothing untagged uploads until you choose** "Attach all untagged to <your email>" or "Keep untagged on this device only". Sessions recorded while signed into a specific account only ever upload to that account.
+- **Daily log:** the popup's **Daily log** button opens a full page with past days — each session's time, duration, domain, title and label, plus daily totals per label. Labels can be fixed there exactly like in the popup. The log reads this browser's local storage, so it works offline and signed out; showing other devices' history in the log is a later item (after the Android app exists).
+
+To verify: after a sync, open Supabase → Table Editor → `sessions` — you should see one row per finished session with `device = extension` and `source` = the domain, and no URLs. Edge works identically (same steps, `edge://extensions`).
+
 ---
 
 ## Troubleshooting
@@ -178,4 +200,5 @@ Notes:
 | "Authorization page could not be loaded" | Check that Google is enabled in Supabase with the correct Client ID/Secret, and reload the extension after editing `config.js`. |
 | Sign-in window closes immediately | Check the ID on the `chrome://extensions` card is `bkileppeceioopopcdgohanmmjllhpfm` and that the `"key"` field is still in `manifest.json`; update the Supabase Redirect URL if it differs. |
 | Extension fails to load with a `config.js` error | Run `cp config.example.js config.js` in the project folder. |
-| Using Microsoft Edge | Use `edge://extensions` instead of `chrome://extensions` everywhere in this guide. Same pinned ID (`bkileppeceioopopcdgohanmmjllhpfm`) and same redirect URLs — no extra setup. Tracked sessions are stored per browser until sync arrives, so Edge data will not show up in Chrome yet. |
+| Using Microsoft Edge | Use `edge://extensions` instead of `chrome://extensions` everywhere in this guide. Same pinned ID (`bkileppeceioopopcdgohanmmjllhpfm`) and same redirect URLs — no extra setup. Sessions/topics sync to Supabase when signed in (Stage 4), but each browser keeps its own local storage, and the daily log currently shows only this browser's days. |
+| Sync shows "Sync problem" / sessions not in Supabase | Open the popup — the sync line shows the error and retry time. Check you're signed in, online, and (for the extra columns) that you've run `npx supabase db push --remote` for the Stage 4 migration. Click **Sync now** to retry immediately. |
