@@ -72,16 +72,31 @@ not answer. Do not build anything below ahead of its stage.
 - Pre-Stage-4 multi-account history cannot be detected (no account stamps
   existed then). Accepted limitation: no manual prompt — the first
   sign-in after Stage 4 becomes the known account for attribution.
-- Weekly score = productive time / total active time, across extension and
-  Android. Weeks start on Monday.
-- Grades: A ≥ 80%, B ≥ 65%, C ≥ 50%, D ≥ 35%, F below 35%.
+- Stage 6 score (extension only): weekly score = productive time / total
+  active time from **local** extension sessions. Weeks start on Monday in
+  local time; a session belongs to the week/day it **started** in.
+  `ai-pending` sessions count at their provisional label until AI or a
+  user fix changes it (scores are recomputed from records, never cached,
+  so fixes update the score immediately). Weeks display a **percentage
+  only** (no weekly letter grade); the popup shows the current week's
+  percentage.
+- Overall grade from **all recorded time** (shown on the daily log page
+  only): A ≥ 80%, B ≥ 65%, C ≥ 50%, D ≥ 35%, F below 35%. Computed from
+  the exact ratio, not the rounded display percentage.
+- Stage 5 (Android app, separate repo) is **postponed** — not built as
+  part of Stage 6. When Android exists it follows the same score rules
+  (`score.js` is the pure, UI-free reference); a combined cross-device
+  score waits until pull-down sync exists (see the cloud-history item
+  above).
 
 ## Roadmap
 
 1. Stage 4 — sync and daily log.
-2. Stage 5 — Android app (separate repo).
-3. Stage 6 — weekly score.
-4. Later: desktop software, VS Code, iPhone.
+2. Stage 5 — Android app (separate repo). **POSTPONED** — build later, do
+   not build in this repo ahead of its stage.
+3. Stage 6 — weekly score (extension only, local sessions).
+4. Later: Android app (Stage 5, postponed), desktop software, VS Code,
+   iPhone.
 
 ## Rules for every stage
 
