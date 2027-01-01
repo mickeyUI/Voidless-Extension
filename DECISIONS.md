@@ -53,6 +53,11 @@ not answer. Do not build anything below ahead of its stage.
 
 - Supabase with Google sign-in only. The user applies migrations with the
   Supabase CLI.
+- `config.js` is an **optional runtime overlay** (`settings.js` dynamically
+  imports it; nothing may statically import it). A fresh clone without it
+  must load and run fully local — sign-in/sync/AI disable themselves with a
+  clear message. (Fix for the post-merge "popup stuck on Loading…" bug: a
+  missing static dependency aborted the whole module graph.)
 - Stage 4 (sync + daily log): when uploading earlier untagged local
   records, attach the user's id at upload time. If more than one account
   has ever used this browser, ask the user first — never guess attribution.
