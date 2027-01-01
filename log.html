@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Voidless — Daily log</title>
+    <style>
+      /* Same self-contained dark theme as the popup (no external assets). */
+      body {
+        margin: 0;
+        padding: 24px 16px 48px;
+        font: 14px/1.45 system-ui, -apple-system, sans-serif;
+        color: #e8e8ef;
+        background: #14141c;
+      }
+      main {
+        max-width: 760px;
+        margin: 0 auto;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 20px;
+        font-weight: 600;
+      }
+      h2 {
+        margin: 18px 0 8px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #9a9ab0;
+      }
+      .muted {
+        color: #8a8aa0;
+        font-size: 12px;
+      }
+      button {
+        padding: 7px 12px;
+        border: 0;
+        border-radius: 6px;
+        background: #2a2a3e;
+        color: #e8e8ef;
+        font: inherit;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover:not(:disabled) {
+        background: #3a3a54;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      [hidden] {
+        display: none;
+      }
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 12px;
+      }
+      input[type='date'] {
+        padding: 6px 8px;
+        border: 1px solid #33334a;
+        border-radius: 6px;
+        background: #1c1c28;
+        color: #e8e8ef;
+        font: inherit;
+        font-size: 13px;
+      }
+      #day-title {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 16px 0 2px;
+      }
+      #totals {
+        margin: 0 0 10px;
+      }
+      ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .session-row {
+        padding: 10px 12px;
+        margin-bottom: 8px;
+        border: 1px solid #23232f;
+        border-radius: 8px;
+        background: #1a1a26;
+      }
+      .session-title {
+        font-size: 13px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .session-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 6px;
+        color: #8a8aa0;
+        font-size: 12px;
+        flex-wrap: wrap;
+      }
+      .src-tag,
+      .topic-tag {
+        padding: 0 6px;
+        border-radius: 999px;
+        background: #26263a;
+      }
+      .label-btns {
+        margin-left: auto;
+        display: flex;
+        gap: 4px;
+      }
+      button.mini {
+        padding: 4px 9px;
+        font-size: 12px;
+      }
+      /* The current label's button is filled with its label color. */
+      button.label-btn.is-active[data-label='productive'] {
+        background: #1e7a46;
+      }
+      button.label-btn.is-active[data-label='neutral'] {
+        background: #5a5a6e;
+      }
+      button.label-btn.is-active[data-label='distracting'] {
+        background: #a12f2f;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Voidless — Daily log</h1>
+      <p class="muted">
+        Every finished session for a day, with its label. Fixing a label here
+        follows the same rules as the popup (per site, or per YouTube channel,
+        applied retroactively). This page reads this browser's local storage
+        first, so it works offline and signed out; cross-device cloud history
+        is a later item (see DECISIONS.md).
+      </p>
+
+      <!-- Day navigation: previous day / date picker / next day (clamped to today). -->
+      <div class="controls">
+        <button id="prev-day" type="button">← Previous day</button>
+        <input id="day-picker" type="date" />
+        <button id="next-day" type="button">Next day →</button>
+        <button id="sync-now" type="button">Sync now</button>
+      </div>
+      <p id="sync-status" class="muted" role="status"></p>
+
+      <!-- Selected day heading + per-label totals. -->
+      <p id="day-title"></p>
+      <p id="totals" class="muted"></p>
+
+      <h2>Sessions</h2>
+      <ul id="sessions-list"></ul>
+      <p id="sessions-empty" class="muted">No finished sessions on this day.</p>
+    </main>
+    <script type="module" src="log.js"></script>
+  </body>
+</html>

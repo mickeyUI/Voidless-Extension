@@ -62,6 +62,19 @@
         color: #8a8aa0;
         font-size: 12px;
       }
+      /* Stage 4: attribution warning banner (multi-account browsers). */
+      .banner {
+        margin-top: 8px;
+        padding: 10px;
+        border: 1px solid #6b5a1e;
+        border-radius: 8px;
+        background: #2a2410;
+        font-size: 12px;
+      }
+      .banner p {
+        margin: 0 0 8px;
+        color: #e8d9a0;
+      }
       .row {
         display: flex;
         align-items: center;
@@ -185,6 +198,26 @@
       <h1>Voidless</h1>
       <p id="status" role="status">Loading…</p>
       <button id="sign-in" type="button" hidden>Sign in with Google</button>
+
+      <!-- Stage 4: sync status, the multi-account attribution banner, and
+           shortcuts. Sync itself runs in the background worker (sync.js);
+           this section only shows its state and sends it messages. -->
+      <div id="sync-section">
+        <p id="sync-status" class="muted" role="status"></p>
+        <!-- Shown only when >1 account has used this browser and untagged
+             records are waiting: nothing uploads until the user chooses. -->
+        <div id="attribution-banner" class="banner" hidden>
+          <p id="attribution-text"></p>
+          <div class="row">
+            <button id="attach-untagged" class="mini" type="button"></button>
+            <button id="keep-untagged-local" class="mini" type="button">Keep untagged on this device only</button>
+          </div>
+        </div>
+        <div class="row" style="margin-top: 8px">
+          <button id="sync-now" class="mini" type="button">Sync now</button>
+          <button id="open-log" class="mini" type="button">Daily log</button>
+        </div>
+      </div>
 
       <!-- Stage 3: today's totals across productive/neutral/distracting. -->
       <p id="today-total" class="muted" hidden></p>
