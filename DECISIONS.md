@@ -1,0 +1,83 @@
+# Voidless — Decisions
+
+Settled decisions, recorded so they are not re-asked every stage.
+
+**How to use this file:** read it at the start of every stage. Do not ask
+about anything recorded here again — only ask questions these decisions do
+not answer. Do not build anything below ahead of its stage.
+
+## Product
+
+- Voidless is for students and developers, mostly developers.
+- Labels: `productive`, `neutral`, `distracting`.
+- Topics are a standing list plus a daily active choice (plus one-offs for
+  the day). Active topics are the goals — **no numeric targets**.
+- Only active topics can make a video productive.
+- Corrections match per site: `www.` and `m.` count as the same site, other
+  subdomains are separate (`docs.` ≠ `mail.`). On YouTube, corrections are
+  per channel only, never the whole domain.
+- No correction suggestions / auto-learned rules.
+- History beyond today belongs in the daily log (Stage 4), not the popup.
+
+## Tracking
+
+- Offline-first: local storage is the source of truth until its sync stage.
+  Tracking works signed out, on http(s) pages only.
+- Only active time counts: input (scroll / mouse / typing) or a video
+  playing in the active tab. Idle timeout 3 minutes (configurable in
+  `config.js`); idle sessions end at the last input. Background-tab and
+  picture-in-picture video do not count.
+- If the browser closes or the worker stops mid-session, the recovered
+  session ends at the last confirmed activity — never at restart time.
+- Sessions under 1 second are dropped. At most 20,000 finished sessions are
+  kept, grouped by day, oldest pruned. No `unlimitedStorage` permission.
+
+## Labeling & AI
+
+- Pipeline order: user corrections → fixed rules → cache → AI.
+- Signed out, AI unavailable, or a video matching no topic → neutral.
+  Undecided records stay `ai-pending` and are backfilled from the popup when
+  signed in (max 20 AI calls per open).
+- AI: a single provider, **Google Gemini Flash-Lite** on the free tier,
+  called only through the Supabase Edge Function `label-session`. No
+  provider fallback. The API key lives in Supabase secrets — never in the
+  extension, never in git. Only signed-in users may call it.
+- The extension sends the AI only the domain, page title, active topic
+  names, and search words — never the full URL, never page text.
+- The content script reports only input activity, video play/pause, and the
+  YouTube channel id/handle. It never reads or stores page text.
+- Known dev/edu sites count as productive only while at least one topic is
+  active that day.
+
+## Sync & score (future stages — do not build early)
+
+- Supabase with Google sign-in only. The user applies migrations with the
+  Supabase CLI.
+- Stage 4 (sync + daily log): when uploading earlier untagged local
+  records, attach the user's id at upload time. If more than one account
+  has ever used this browser, ask the user first — never guess attribution.
+- Weekly score = productive time / total active time, across extension and
+  Android. Weeks start on Monday.
+- Grades: A ≥ 80%, B ≥ 65%, C ≥ 50%, D ≥ 35%, F below 35%.
+
+## Roadmap
+
+1. Stage 4 — sync and daily log.
+2. Stage 5 — Android app (separate repo).
+3. Stage 6 — weekly score.
+4. Later: desktop software, VS Code, iPhone.
+
+## Rules for every stage
+
+- Free tiers only. Very fast and light on resources; event-driven, no
+  per-second timers.
+- Comment all code — the user learns from this project.
+- Work on the session branch; open a PR into `main`; never merge or push to
+  `main` yourself. Never add an AI co-author/contributor line to commits —
+  commits are the user's alone.
+- Show a plan and wait for approval before coding. Build only what is
+  asked; other ideas go in a questions list, unapplied.
+- Report tracking bugs found during a stage and ask before fixing them,
+  unless fixing them is already part of the approved stage plan.
+- The extension works in Chrome and Edge (same Chromium APIs, same pinned
+  extension ID). Until sync arrives, data is stored per browser.
