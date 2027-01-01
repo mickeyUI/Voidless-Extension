@@ -189,6 +189,14 @@ How sync behaves:
 
 To verify: after a sync, open Supabase → Table Editor → `sessions` — you should see one row per finished session with `device = extension` and `source` = the domain, and no URLs. Edge works identically (same steps, `edge://extensions`).
 
+## Stage 6: weekly score (extension only)
+
+The popup now shows your **current week's percentage** (productive time ÷ total active time, finished sessions only), marked "in progress" because the week is still accumulating. Weeks start on **Monday** in your local time, and a session counts toward the week/day it *started* in. Sessions still waiting for AI (`pending`) count at their provisional neutral value until their label is decided — fixing a label (popup or log) updates the score immediately, since it's always recomputed from your stored sessions.
+
+The daily log (**Daily log** button) has a **Weekly report** section for the week of the day you're viewing: that week's percentage, the change vs. last week in percentage points, your **overall grade from all recorded time** (A ≥ 80%, B ≥ 65%, C ≥ 50%, D ≥ 35%, F below — the only letter grade; weeks themselves show percentages only), the top distracting sources (by domain; YouTube by channel when known), your worst days by distracting minutes, and a clickable list of past weeks. A week (or a browser) with no finished sessions shows a plain empty state instead of a misleading 0%.
+
+The math lives in `score.js` — pure functions with no UI or storage code — so the postponed Android app (Stage 5, separate repo) can follow exactly the same rules later. No database change and no new `db push` are needed for this stage; scores are local-only.
+
 ---
 
 ## Troubleshooting
