@@ -17,6 +17,14 @@
 
 import { LABEL_SET, applyCorrection, localDayKey } from './labeler.js';
 import { SYNC_NOW_MESSAGE, SYNC_SOON_MESSAGE, loadSyncPanelState } from './sync.js';
+// Stage 6: pure score math (score.js — no UI/storage code inside it). This
+// page loads the local records, calls these functions, and displays results.
+import {
+  groupByWeek,
+  overallScore,
+  weeklyReport,
+  weekKeyForDayKey,
+} from './score.js';
 
 // --- DOM refs ---
 const dayPickerEl = document.getElementById('day-picker');
@@ -26,6 +34,17 @@ const syncNowButton = document.getElementById('sync-now');
 const syncStatusEl = document.getElementById('sync-status');
 const dayTitleEl = document.getElementById('day-title');
 const totalsEl = document.getElementById('totals');
+// Stage 6 weekly-report refs (filled by renderWeekReport below).
+const weekTitleEl = document.getElementById('week-title');
+const weekScoreLineEl = document.getElementById('week-score-line');
+const overallLineEl = document.getElementById('overall-line');
+const weekDeltaEl = document.getElementById('week-delta');
+const topDistractingEl = document.getElementById('top-distracting');
+const topDistractingEmptyEl = document.getElementById('top-distracting-empty');
+const worstDaysEl = document.getElementById('worst-days');
+const worstDaysEmptyEl = document.getElementById('worst-days-empty');
+const pastWeeksEl = document.getElementById('past-weeks');
+const pastWeeksEmptyEl = document.getElementById('past-weeks-empty');
 const sessionsListEl = document.getElementById('sessions-list');
 const sessionsEmptyEl = document.getElementById('sessions-empty');
 
@@ -52,6 +71,13 @@ function fmtDuration(ms) {
 // Clock time "09:12" for the session time range.
 function fmtClock(timestamp) {
   return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+// Stage 6: one-decimal percentage for weekly/overall lines, e.g. "62.5%".
+// The overall LETTER grade comes from score.js's exact ratio, never from
+// this rounded string (79.96% rounds to "80.0%" but is still a B).
+function fmtPercent(ratio) {
+  return ratio === null || ratio === undefined ? '—' : `${(ratio * 100).toFixed(1)}%`;
 }
 
 // "Tuesday, 30 December 2026" for the day heading.
@@ -126,6 +152,113 @@ window.addEventListener('online', () => {
   syncNow().then(() => renderSyncStatus().catch(() => {}));
 });
 
+// --- Stage 6: all-records cache + weekly report ---
+
+// The weekly report needs more than the selected day: the previous week
+// (for the change line), every past week (for the weeks list), and all
+// recorded time (for the overall grade). So this page loads every finished
+// record once and caches the flat list; day navigation then recomputes
+// instantly. The cache is dropped on any sessions-bucket storage change
+// (see the listener below) and after a label fix, so scores — always
+// recomputed from records, never cached themselves — can never go stale.
+let recordsCache = null;
+
+async function loadAllRecords() {
+  if (recordsCache) return recordsCache;
+  const all = await chrome.storage.local.get(null);
+  const records = [];
+  for (const [key, value] of Object.entries(all)) {
+    if (key.startsWith('sessions:') && Array.isArray(value)) records.push(...value);
+  }
+  recordsCache = records;
+  return records;
+}
+
+// Render the weekly report for the SELECTED DAY'S week. Weeks show a
+// percentage only (no weekly letter); the letter grade shown here is the
+// OVERALL grade from all recorded time. The current week carries an
+// "(in progress)" marker because it is still accumulating time.
+async function renderWeekReport(allRecords) {
+  const weekKey = weekKeyForDayKey(currentDay);
+  const report = weeklyReport(allRecords, weekKey, Date.now());
+  const overall = overallScore(allRecords);
+
+  weekTitleEl.textContent = report.startKey
+    ? `Week of ${prettyDay(report.startKey)} – ${prettyDay(report.endKey)}${report.isCurrentWeek ? ' (in progress)' : ''}`
+    : 'Weekly report';
+
+  // This week's percentage (or its empty state).
+  weekScoreLineEl.textContent =
+    report.score.totalMs > 0
+      ? `Week score: ${fmtPercent(report.score.ratio)} · ` +
+        `${fmtDuration(report.score.productiveMs)} productive of ${fmtDuration(report.score.totalMs)} active · ` +
+        `${fmtDuration(report.score.neutralMs)} neutral · ${fmtDuration(report.score.distractingMs)} distracting`
+      : 'Week score: no finished sessions in this week yet.';
+
+  // Overall grade from ALL recorded time (the only letter grade shown).
+  overallLineEl.textContent =
+    overall.totalMs > 0
+      ? `Overall (all recorded time): ${fmtPercent(overall.ratio)} · Grade ${overall.grade} · ` +
+        `${fmtDuration(overall.productiveMs)} productive of ${fmtDuration(overall.totalMs)}`
+      : 'Overall: no recorded time yet.';
+
+  // Change vs. last week, in percentage points — only when both weeks have
+  // data; otherwise say so plainly instead of inventing a delta.
+  if (report.deltaPoints !== null) {
+    const sign = report.deltaPoints > 0 ? '+' : '';
+    const arrow = report.deltaPoints > 0 ? '↑' : report.deltaPoints < 0 ? '↓' : '→';
+    weekDeltaEl.textContent =
+      `Change from last week (${prettyDay(report.previousWeekKey)}): ${arrow} ${sign}${report.deltaPoints.toFixed(1)} points`;
+  } else if (report.previousScore.totalMs > 0 && report.score.totalMs === 0) {
+    weekDeltaEl.textContent =
+      `Last week: ${fmtPercent(report.previousScore.ratio)} — this week has no finished sessions yet to compare.`;
+  } else {
+    weekDeltaEl.textContent = 'Change from last week: no data for last week.';
+  }
+
+  // Top distracting sources (most distracting minutes first, top 5).
+  topDistractingEl.textContent = '';
+  for (const source of report.topDistracting.slice(0, 5)) {
+    const item = document.createElement('li');
+    item.textContent =
+      `${source.label} — ${fmtDuration(source.distractingMs)} distracting · ` +
+      `${source.sessions} session${source.sessions === 1 ? '' : 's'}`;
+    topDistractingEl.appendChild(item);
+  }
+  topDistractingEmptyEl.hidden = report.topDistracting.length > 0;
+
+  // Worst days (most distracting minutes first, top 5).
+  worstDaysEl.textContent = '';
+  for (const day of report.worstDays.slice(0, 5)) {
+    const item = document.createElement('li');
+    item.textContent =
+      `${prettyDay(day.dayKey)} — ${fmtDuration(day.distractingMs)} distracting · ` +
+      `${fmtPercent(day.ratio)} productive of ${fmtDuration(day.totalMs)}`;
+    worstDaysEl.appendChild(item);
+  }
+  worstDaysEmptyEl.hidden = report.worstDays.length > 0;
+
+  // Weeks with data, most recent first; clicking one jumps the day view to
+  // that week's Monday (which also re-points this report at that week).
+  pastWeeksEl.textContent = '';
+  const weeks = groupByWeek(allRecords).reverse(); // ascending → descending
+  for (const week of weeks) {
+    const item = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent =
+      `Week of ${prettyDay(week.startKey)}: ${fmtPercent(week.score.ratio)}` +
+      (week.score.totalMs > 0 ? ` · ${fmtDuration(week.score.productiveMs)} of ${fmtDuration(week.score.totalMs)}` : '');
+    button.addEventListener('click', () => {
+      currentDay = week.weekKey;
+      render().catch(() => {});
+    });
+    item.appendChild(button);
+    pastWeeksEl.appendChild(item);
+  }
+  pastWeeksEmptyEl.hidden = weeks.length > 0;
+}
+
 // --- Sessions list ---
 
 // Fix a label from the log: identical semantics to the popup fix.
@@ -133,6 +266,9 @@ async function fixLabel(record, label) {
   try {
     await applyCorrection(record, label);
     pokeSyncSoon(); // Stage 4: upload the correction + relabeled sessions
+    // Stage 6: scores recompute from records, so drop the records cache —
+    // the render() below reloads them and the score updates immediately.
+    recordsCache = null;
   } catch (error) {
     syncStatusEl.textContent = `Could not save label: ${error.message}`;
   }
@@ -216,11 +352,21 @@ async function render() {
   nextDayButton.disabled = currentDay >= todayKey;
   dayTitleEl.textContent = prettyDay(currentDay) + (isToday ? ' (today)' : '');
 
-  const bucketKey = `sessions:${currentDay}`;
-  const stored = await chrome.storage.local.get([bucketKey, 'openSession']);
-  const finished = (Array.isArray(stored[bucketKey]) ? stored[bucketKey] : [])
-    .filter((r) => r && typeof r.start === 'number' && typeof r.end === 'number')
+  // Stage 6: one cached flat list of every finished record feeds both the
+  // selected day below and the weekly report (previous week, past weeks,
+  // overall grade). Sessions belong to the day/week they STARTED in — the
+  // same assignment the buckets already use.
+  const allRecords = await loadAllRecords();
+  const finished = allRecords
+    .filter(
+      (r) =>
+        r &&
+        typeof r.start === 'number' &&
+        typeof r.end === 'number' &&
+        localDayKey(r.start) === currentDay
+    )
     .sort((a, b) => a.start - b.start);
+  const stored = await chrome.storage.local.get('openSession');
   const open =
     isToday && stored.openSession && typeof stored.openSession === 'object' && stored.openSession.start
       ? stored.openSession
@@ -251,6 +397,11 @@ async function render() {
   if (open && !insertedOpen) sessionsListEl.appendChild(buildOpenRow(open));
 
   sessionsEmptyEl.hidden = finished.length > 0 || !!open;
+
+  // Stage 6: redraw the weekly report for the selected day's week. Called
+  // on every render (day navigation, label fixes, new sessions) so the
+  // report, past-weeks list, and overall grade always match the records.
+  await renderWeekReport(allRecords);
 }
 
 // --- Day navigation ---
@@ -284,9 +435,13 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   const keys = Object.keys(changes);
 
+  // Stage 6: ANY day-bucket change can affect the weekly report (a fix
+  // relabels past days retroactively; a new session lands in today's
+  // bucket), so invalidate the records cache and redraw wholesale.
   const sessionsRelevant = keys.some(
-    (key) => key === `sessions:${currentDay}` || key === 'openSession'
+    (key) => key.startsWith('sessions:') || key === 'openSession'
   );
+  if (sessionsRelevant) recordsCache = null;
   if (sessionsRelevant && !renderTimer) {
     renderTimer = setTimeout(() => {
       renderTimer = null;
