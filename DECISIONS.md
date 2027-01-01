@@ -61,7 +61,17 @@ not answer. Do not build anything below ahead of its stage.
   uploaded or stored — domain only, no URL column.
 - Stage 4's daily log is **local-first** (this browser's storage, works
   offline/signed out). Cross-device cloud history in the log is a **later
-  item** — after Android exists (Stage 5) there will be something to pull.
+  item** — explicitly **not** Stage 5 (that is the Android app, in a
+  separate repo). Revisit only after Stage 5, when the extension gains
+  pull-down sync from Supabase.
+- Shared-browser caveat (accepted for now, single-user development):
+  topics and label overrides are currently device-global in local storage
+  and upload to whichever account is signed in — per-account isolation is
+  **not** implemented for them yet. Session records are already stamped
+  per account. This **must be fixed before any public release**.
+- Pre-Stage-4 multi-account history cannot be detected (no account stamps
+  existed then). Accepted limitation: no manual prompt — the first
+  sign-in after Stage 4 becomes the known account for attribution.
 - Weekly score = productive time / total active time, across extension and
   Android. Weeks start on Monday.
 - Grades: A ≥ 80%, B ≥ 65%, C ≥ 50%, D ≥ 35%, F below 35%.
