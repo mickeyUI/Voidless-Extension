@@ -29,7 +29,11 @@
 //   labelCache      — {'<identity>|<topicsHash>': {label, at}}   (AI answers)
 // Finished session records (written by tracker.js buckets) gain:
 //   label, labelSrc ('correction'|'rule'|'cache'|'ai'|'ai-pending'),
+//   topic (name of the matched active standing topic, Stage 4, or null),
 //   and channel (YouTube channel id/handle, when known).
+// Stage 4 sync (sync.js) reads those fields; applyCorrection below deliberately
+// leaves `topic` untouched — the matched topic is a fact even when the user
+// overrules the label it produced.
 //
 // PRIVACY: the AI request sends ONLY the page domain, page title, active
 // topic names and search words — never the full URL and never page text.
@@ -314,9 +318,15 @@ export async function loadLabelContext(dayKey) {
 
   const wordsSet = new Set();
   const topicNames = [];
+  // Stage 4: keep the active standing topics as individual entries (not just
+  // a merged word soup) so labeling can record WHICH topic matched a session.
+  // That name is stored on the record (`topic`) and synced to the sessions
+  // table's topic column. One-offs have no name, so they stay word-only here.
+  const activeTopics = [];
   for (const topic of topics) {
     if (!activeIds.has(topic.id)) continue;
     topicNames.push(topic.name);
+    activeTopics.push({ id: topic.id, name: topic.name, words: [...(topic.words || [])] });
     for (const word of topic.words || []) wordsSet.add(word);
   }
   for (const oneOff of day.oneOffs || []) {
@@ -330,6 +340,7 @@ export async function loadLabelContext(dayKey) {
     topicDays,
     words, // today's search words (lowercase, de-duplicated)
     topicNames, // names of active standing topics (for the AI prompt)
+    activeTopics, // per-topic entries (Stage 4 matched-topic capture)
     hasTopics: words.length > 0,
     fingerprint: topicsFingerprint(words),
     overrides: Array.isArray(stored[OVERRIDES_KEY]) ? stored[OVERRIDES_KEY] : [],
@@ -407,14 +418,28 @@ async function cacheStore(record, ctx, label) {
   await chrome.storage.local.set({ [CACHE_KEY]: ctx.cache });
 }
 
-// Run stages 1–3. Returns {label, labelSrc} or null when the AI must decide.
+// Stage 4: the name of the first active standing topic whose words match
+// this record's title/URL, or null when none matches. Stored on the record
+// as `topic` so the daily log (and later the weekly score) can show which
+// goal a session served. Computed independently of the label outcome: a
+// correction may overrule the label, but the matched topic is still a fact.
+export function matchedTopicName(record, ctx) {
+  const text = `${record.title || ''} ${record.url || ''}`;
+  for (const topic of ctx.activeTopics || []) {
+    if (textMatchesWords(text, topic.words)) return topic.name;
+  }
+  return null;
+}
+
+// Run stages 1–3. Returns {label, labelSrc, topic} or null (AI must decide).
 export function classifySync(record, ctx) {
+  const topic = matchedTopicName(record, ctx);
   const correction = correctionLabel(record, ctx.overrides);
-  if (correction) return { label: correction, labelSrc: 'correction' };
+  if (correction) return { label: correction, labelSrc: 'correction', topic };
   const rule = ruleLabel(record, ctx);
-  if (rule) return rule;
+  if (rule) return { ...rule, topic };
   const cached = cacheLookup(record, ctx);
-  if (cached) return { label: cached, labelSrc: 'cache' };
+  if (cached) return { label: cached, labelSrc: 'cache', topic };
   return null;
 }
 
@@ -460,6 +485,9 @@ async function freshAccessToken() {
         refreshToken: data.refresh_token || session.refreshToken,
         expiresAt: Date.now() + data.expires_in * 1000,
         email: session.email,
+        // Stage 4: preserve the user id sync.js stores here (it writes rows
+        // with this user_id); without this line a refresh would drop it.
+        userId: session.userId || null,
       },
     });
     return data.access_token;
@@ -516,12 +544,12 @@ export async function requestAiLabel(record, ctx) {
 }
 
 // Try the AI for one record; on success also cache the answer for next time.
-// Returns {label, labelSrc:'ai'} or null (stay pending).
+// Returns {label, labelSrc:'ai', topic} or null (stay pending).
 export async function tryAiUpgrade(record, ctx) {
   const label = await requestAiLabel(record, ctx);
   if (!label) return null;
   await cacheStore(record, ctx, label);
-  return { label, labelSrc: 'ai' };
+  return { label, labelSrc: 'ai', topic: matchedTopicName(record, ctx) };
 }
 
 // --- Editing stored records --------------------------------------------------

@@ -40,6 +40,11 @@ import {
   patchRecordInBucket,
   tryAiUpgrade,
 } from './labeler.js';
+// Stage 4: after a record is stored locally, ask the sync engine to upload
+// it shortly (30 s later, coalesced) — tracker itself never talks to the
+// network, it just pokes sync.js. Importing sync.js here is safe: sync.js
+// imports labeler.js only, never tracker.js, so there is no cycle.
+import { scheduleSyncSoon } from './sync.js';
 
 // NOTE: namespace import on purpose. config.js is the user's local, gitignored
 // file; older copies won't export IDLE_TIMEOUT_MINUTES yet. A named import of
@@ -124,6 +129,26 @@ function domainOf(url) {
 
 function bounded(text, maxChars) {
   return typeof text === 'string' ? text.slice(0, maxChars) : '';
+}
+
+// Stage 4: a stable UUID for each finished record. This id is the primary
+// key in the Supabase sessions table, and uploading is an upsert on it —
+// that is what makes sync exactly-once: retrying an upload re-sends the same
+// id and the server updates that one row instead of inserting a copy.
+function newRecordId() {
+  return globalThis.crypto?.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// Stage 4: which account (if any) the user was signed into when this session
+// finished. Stored on the record as `account` (an email, or null when signed
+// out). sync.js uses it for attribution: a record may only ever upload to
+// its own account, and untagged (null) records are the only ambiguous ones.
+async function currentAccountEmail() {
+  const stored = await chrome.storage.local.get('supabaseSession');
+  const email = stored.supabaseSession?.email;
+  return typeof email === 'string' && email ? email : null;
 }
 
 // URL without its #fragment. Two URLs equal after stripping are the same
@@ -255,6 +280,10 @@ async function appendFinishedRecord(record) {
 // duplicate a record on recovery, but a lost record is worse.
 async function finishOpenSession(open, reason, endAt) {
   const record = {
+    // Stage 4 fields: `id` is the sync primary key, `account` the signer at
+    // finish time (see helpers above). `topic` is filled in below.
+    id: newRecordId(),
+    account: null,
     domain: open.domain,
     url: open.url,
     title: open.title,
@@ -274,12 +303,28 @@ async function finishOpenSession(open, reason, endAt) {
     if (decided) {
       record.label = decided.label;
       record.labelSrc = decided.labelSrc;
+      // Stage 4: remember which active topic this session matched (if any).
+      // An AI upgrade later patches `topic` in alongside the label, and a
+      // user correction leaves it as-is (see labeler.js applyCorrection).
+      record.topic = decided.topic || null;
     } else {
       record.label = 'neutral'; // provisional until the AI stage answers
       record.labelSrc = 'ai-pending';
+      record.topic = null;
     }
+    // Stage 4: stamp attribution before the record hits storage, so it is
+    // never ambiguous which account a session belongs to.
+    record.account = await currentAccountEmail();
     await appendFinishedRecord(record);
     if (!decided) scheduleAiUpgrade(record, ctx);
+    // Stage 4: offline-first upload, ~30 s from now (coalesced by alarm
+    // name). Local storage stays the source of truth — if the upload fails
+    // or never happens (signed out, offline), later triggers retry it.
+    try {
+      scheduleSyncSoon();
+    } catch {
+      // Sync must never break tracking; a later trigger will retry anyway.
+    }
   }
   await chrome.storage.local.remove(OPEN_SESSION_KEY);
 }
