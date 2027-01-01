@@ -38,14 +38,12 @@
 // PRIVACY: the AI request sends ONLY the page domain, page title, active
 // topic names and search words — never the full URL and never page text.
 
-import * as config from './config.js';
-
-// Namespace import again (see tracker.js): an older local config.js may not
-// have every export, and a missing named import would break the whole
-// module. Missing Supabase settings simply disable the AI step.
-const SUPABASE_URL = typeof config.SUPABASE_URL === 'string' ? config.SUPABASE_URL : '';
-const SUPABASE_ANON_KEY =
-  typeof config.SUPABASE_ANON_KEY === 'string' ? config.SUPABASE_ANON_KEY : '';
+// Settings are read LIVE from settings.js (see its header): config.js is an
+// optional, gitignored override that may not exist at all in a fresh clone.
+// Statically importing it here used to abort this entire module graph when
+// the file was missing — the "popup stuck on Loading…" bug. loadLocalSettings
+// is awaited inside freshAccessToken() below before any URL is built.
+import { loadLocalSettings, settings } from './settings.js';
 
 // The three labels, in the order the popup shows its buttons.
 export const LABEL_SET = ['productive', 'neutral', 'distracting'];
@@ -469,11 +467,15 @@ async function freshAccessToken() {
   const session = await readUserSession();
   if (!session) return null;
   if (session.expiresAt > Date.now() + 60_000) return session.accessToken;
-  if (!SUPABASE_URL || !session.refreshToken) return null;
+  // Overlay config.js now (cached after the first call) so settings.SUPABASE_URL
+  // is populated even when this runs in the popup before background.js has
+  // loaded it. With no config at all this simply stays '' and AI is skipped.
+  await loadLocalSettings();
+  if (!settings.SUPABASE_URL || !session.refreshToken) return null;
   try {
-    const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+    const response = await fetch(`${settings.SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+      headers: { apikey: settings.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify({ refresh_token: session.refreshToken }),
     });
     if (!response.ok) return null;
@@ -502,7 +504,7 @@ async function freshAccessToken() {
 // (the record then stays 'ai-pending' for a later backfill attempt).
 export async function requestAiLabel(record, ctx) {
   const token = await freshAccessToken();
-  if (!token || !SUPABASE_URL) return null;
+  if (!token || !settings.SUPABASE_URL) return null;
 
   const payload = {
     domain: record.domain || '',
@@ -514,10 +516,10 @@ export async function requestAiLabel(record, ctx) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
   try {
-    const response = await fetch(`${SUPABASE_URL}/functions/v1/label-session`, {
+    const response = await fetch(`${settings.SUPABASE_URL}/functions/v1/label-session`, {
       method: 'POST',
       headers: {
-        apikey: SUPABASE_ANON_KEY,
+        apikey: settings.SUPABASE_ANON_KEY,
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },

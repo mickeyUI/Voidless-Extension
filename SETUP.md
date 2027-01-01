@@ -20,7 +20,7 @@ Copy `config.example.js` to `config.js`:
 cp config.example.js config.js
 ```
 
-Leave the placeholder values for now — you only need the file to exist so Chrome can load the extension. `config.js` is in `.gitignore`, so your project details never get committed.
+`config.js` is **optional**: without it Voidless runs fully local (tracking, topics, labels, score, daily log) and sign-in/sync/AI simply stay disabled — a missing `config.js` no longer breaks loading (that was a startup bug after the Stage 4 merge; see `settings.js`). Create it in step 6 when you want sign-in. `config.js` is in `.gitignore`, so your project details never get committed.
 
 ## 3. Load the extension and check its ID
 
@@ -207,6 +207,7 @@ The math lives in `score.js` — pure functions with no UI or storage code — s
 | "Redirect URL not allowed" / 400 from Supabase | In Supabase → Authentication → URL Configuration, add `https://bkileppeceioopopcdgohanmmjllhpfm.chromiumapp.org/` exactly, with the trailing slash. |
 | "Authorization page could not be loaded" | Check that Google is enabled in Supabase with the correct Client ID/Secret, and reload the extension after editing `config.js`. |
 | Sign-in window closes immediately | Check the ID on the `chrome://extensions` card is `bkileppeceioopopcdgohanmmjllhpfm` and that the `"key"` field is still in `manifest.json`; update the Supabase Redirect URL if it differs. |
-| Extension fails to load with a `config.js` error | Run `cp config.example.js config.js` in the project folder. |
+| Extension fails to load / popup stuck on “Loading…” | Pull the latest `main` and click **Reload** on the Voidless card at `chrome://extensions` (unpacked extensions don't auto-reload). `config.js` is optional now — its absence no longer breaks loading; create it (step 6) only for sign-in/sync/AI. |
+| Sign-in says “needs config.js” | Copy `config.example.js` to `config.js`, fill in your Supabase URL/anon key, then reload the extension. Local tracking works without it. |
 | Using Microsoft Edge | Use `edge://extensions` instead of `chrome://extensions` everywhere in this guide. Same pinned ID (`bkileppeceioopopcdgohanmmjllhpfm`) and same redirect URLs — no extra setup. Sessions/topics sync to Supabase when signed in (Stage 4), but each browser keeps its own local storage, and the daily log currently shows only this browser's days. |
 | Sync shows "Sync problem" / sessions not in Supabase | Open the popup — the sync line shows the error and retry time. Check you're signed in, online, and (for the extra columns) that you've run `npx supabase db push --remote` for the Stage 4 migration. Click **Sync now** to retry immediately. |

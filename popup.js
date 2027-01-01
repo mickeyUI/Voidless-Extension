@@ -32,6 +32,11 @@ import {
 // Stage 6: pure score math (score.js has no UI/storage code — see its
 // header). The popup only loads this week's records and displays results.
 import { scoreForRecords, weekDayKeys, weekKeyForTimestamp } from './score.js';
+// Optional config overlay (settings.js): kicked off at startup below so AI
+// backfill can use a configured Supabase project. Missing config.js is fine
+// — defaults apply and every local feature still works (that missing-file
+// crash was the "stuck on Loading…" bug).
+import { loadLocalSettings } from './settings.js';
 
 // --- DOM refs ---
 const statusEl = document.getElementById('status');
@@ -500,6 +505,11 @@ chrome.storage.onChanged.addListener((changes, area) => {
 renderTopics().catch(() => {});
 renderSessions().catch(() => {});
 renderSync().catch(() => {});
+
+// Overlay config.js if it exists (cached promise; labeler.js also awaits it
+// before any AI call). Fire-and-forget here: local rendering above must
+// never wait on — or be blocked by — an optional config file.
+loadLocalSettings().catch(() => {});
 
 // Stage 4 trigger: opening the popup syncs now (signed-out is a no-op in
 // the worker). Refresh the status line when the run finishes.
