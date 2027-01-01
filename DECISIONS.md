@@ -56,6 +56,12 @@ not answer. Do not build anything below ahead of its stage.
 - Stage 4 (sync + daily log): when uploading earlier untagged local
   records, attach the user's id at upload time. If more than one account
   has ever used this browser, ask the user first — never guess attribution.
+- `sessions.source` holds the **domain** for extension rows and the **app
+  name** for Android rows (the shared schema's intent). Full URLs are never
+  uploaded or stored — domain only, no URL column.
+- Stage 4's daily log is **local-first** (this browser's storage, works
+  offline/signed out). Cross-device cloud history in the log is a **later
+  item** — after Android exists (Stage 5) there will be something to pull.
 - Weekly score = productive time / total active time, across extension and
   Android. Weeks start on Monday.
 - Grades: A ≥ 80%, B ≥ 65%, C ≥ 50%, D ≥ 35%, F below 35%.
