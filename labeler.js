@@ -104,6 +104,15 @@ function hostWithin(host, base) {
   return host === base || host.endsWith('.' + base);
 }
 
+// Canonical site identity for corrections and the AI cache (settled
+// decision): a leading "www." or "m." is stripped, so those variants share
+// one identity — but other subdomains stay separate sites, since
+// docs.example.com and mail.example.com are different places.
+export function canonicalHost(host) {
+  if (typeof host !== 'string') return '';
+  return host.replace(/^(www|m)\./, '');
+}
+
 // Known developer / learning sites. With at least one active topic today
 // these count as productive even without a word match (Stage 3 decision);
 // `*.edu` hostnames count too (universities, schools).
@@ -332,12 +341,13 @@ export async function loadLabelContext(dayKey) {
 // --- Pipeline stage 1+2+3: corrections, rules, cache (all local) -----------
 
 // The identity a session's label is cached under: the YouTube channel when
-// known (each channel judges separately), otherwise the exact hostname.
+// known (each channel judges separately), otherwise the canonical hostname
+// (www./m. stripped — see canonicalHost).
 export function identityOf(record) {
   if (isYouTubeHost(record.domain) && record.channel) {
     return `channel:${record.channel}`;
   }
-  return `domain:${record.domain}`;
+  return `domain:${canonicalHost(record.domain)}`;
 }
 
 // Stage 1: the user's corrections. YouTube: channel only — a domain entry
@@ -347,7 +357,13 @@ function correctionLabel(record, overrides) {
     if (!record.channel) return null;
     return overrides.find((o) => o.type === 'channel' && o.value === record.channel)?.label ?? null;
   }
-  return overrides.find((o) => o.type === 'domain' && o.value === record.domain)?.label ?? null;
+  // Compare canonical forms on BOTH sides, so corrections saved before this
+  // normalization existed (stored with a www. prefix) still match.
+  return (
+    overrides.find(
+      (o) => o.type === 'domain' && canonicalHost(o.value) === canonicalHost(record.domain)
+    )?.label ?? null
+  );
 }
 
 // Stage 2: fixed local rules. Returns {label, labelSrc:'rule'} or null when
@@ -531,7 +547,8 @@ export async function patchRecordInBucket(record, fields) {
 // session it applies to:
 //   * YouTube with a known channel → channel correction (never domain);
 //   * YouTube without a channel    → fixes just that one session;
-//   * any other site               → domain (exact hostname) correction.
+//   * any other site               → domain correction (canonical hostname:
+//                                    www./m. variants count as the same site).
 // Returns how many stored records changed label source/value.
 export async function applyCorrection(recordLike, label) {
   if (!LABEL_SET.includes(label)) return { saved: 0 };
@@ -543,8 +560,16 @@ export async function applyCorrection(recordLike, label) {
   if (!(youTube && !recordLike.channel)) {
     const entry = youTube
       ? { type: 'channel', value: recordLike.channel, label }
-      : { type: 'domain', value: recordLike.domain, label };
-    overrides = overrides.filter((o) => !(o.type === entry.type && o.value === entry.value));
+      : { type: 'domain', value: canonicalHost(recordLike.domain), label };
+    // Upsert: drop any existing entry for the same target (canonical compare
+    // for domains, so a legacy 'www.example.com' entry is replaced cleanly).
+    overrides = overrides.filter(
+      (o) =>
+        !(
+          o.type === entry.type &&
+          (entry.type === 'domain' ? canonicalHost(o.value) === entry.value : o.value === entry.value)
+        )
+    );
     overrides.push(entry);
     await chrome.storage.local.set({ [OVERRIDES_KEY]: overrides });
   }
@@ -554,7 +579,7 @@ export async function applyCorrection(recordLike, label) {
       ? recordLike.channel
         ? r.channel === recordLike.channel
         : r.start === recordLike.start && r.url === recordLike.url && r.domain === r.domain
-      : r.domain === recordLike.domain;
+      : canonicalHost(r.domain) === canonicalHost(recordLike.domain);
 
   const all = await chrome.storage.local.get(null);
   let saved = 0;
