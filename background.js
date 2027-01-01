@@ -5,6 +5,9 @@
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
 import { initTracker } from './tracker.js';
+// Stage 4: the offline-first sync engine (sync.js). It registers its own
+// alarm/message listeners; we only start it here and poke it after sign-in.
+import { initSync, triggerSyncNow } from './sync.js';
 
 // Stage 2: start the local active-time tracker. It registers its own Chrome
 // event listeners (tabs, windows, idle, alarms, content-script messages) and
@@ -12,6 +15,12 @@ import { initTracker } from './tracker.js';
 // Sign-in above is unaffected: tracking is local-only for now and runs
 // whether or not the user is signed in.
 initTracker();
+
+// Stage 4: start background sync (30-minute periodic backstop, retry
+// backoff, online trigger, and VOIDLESS_SYNC_NOW messages from the popup /
+// daily log). Signed-out or offline, every run is a harmless no-op and
+// local tracking (above) is completely unaffected.
+initSync();
 
 // Key used to store the Supabase session in this extension's private Chrome storage.
 const SESSION_KEY = 'supabaseSession';
@@ -83,6 +92,9 @@ async function getSession() {
       refreshToken: data.refresh_token || session.refreshToken,
       expiresAt: Date.now() + data.expires_in * 1000,
       email: session.email,
+      // Stage 4: keep the user id (sync's user_id) across refreshes. Older
+      // stored sessions may not have one yet — sync.js fetches and saves it.
+      userId: session.userId || null,
     };
     await saveSession(updated);
     return { email: updated.email };
@@ -142,6 +154,10 @@ async function signIn() {
     refreshToken,
     expiresAt: Date.now() + Number(params.get('expires_in') || 3600) * 1000,
     email: user.email,
+    // Stage 4: remember the Supabase user id alongside the email. Sync needs
+    // it as `user_id` on every uploaded row; the email alone is only used
+    // for local attribution stamps (record.account).
+    userId: user.id || null,
   });
 
   return { email: user.email };
@@ -155,7 +171,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return true;
   }
   if (message?.type === 'SIGN_IN') {
-    signIn().then(sendResponse, (error) => sendResponse({ email: null, error: error.message }));
+    signIn().then(
+      (result) => {
+        // Stage 4: a fresh sign-in is a sync trigger (uploads anything that
+        // accumulated locally, subject to the attribution gate in sync.js).
+        // Fire-and-forget: the popup gets its answer immediately.
+        if (result?.email) triggerSyncNow('sign-in').catch(() => {});
+        sendResponse(result);
+      },
+      (error) => sendResponse({ email: null, error: error.message })
+    );
     return true;
   }
 });
