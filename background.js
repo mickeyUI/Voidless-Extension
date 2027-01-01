@@ -3,11 +3,21 @@
 // can be closed while the Google sign-in window is open without cancelling OAuth.
 // Everything is event-driven: no setInterval, no polling, no always-running loops.
 
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+// Settings are read LIVE from settings.js (see its header): config.js is an
+// optional gitignored override that may not exist in a fresh clone, and
+// statically importing it here used to abort this entire worker (and the
+// popup's module graph) at load — "popup stuck on Loading…".
+import { hasSupabaseConfig, loadLocalSettings, settings } from './settings.js';
 import { initTracker } from './tracker.js';
 // Stage 4: the offline-first sync engine (sync.js). It registers its own
 // alarm/message listeners; we only start it here and poke it after sign-in.
 import { initSync, triggerSyncNow } from './sync.js';
+
+// Kick off the optional config.js overlay (cached; missing file = defaults).
+// Not awaited: tracker/sync read `settings` live at call time, and every
+// network path additionally awaits loadLocalSettings() before building URLs,
+// so a slow/absent config can never block local tracking from starting.
+loadLocalSettings().catch(() => {});
 
 // Stage 2: start the local active-time tracker. It registers its own Chrome
 // event listeners (tabs, windows, idle, alarms, content-script messages) and
@@ -28,15 +38,16 @@ const SESSION_KEY = 'supabaseSession';
 // Thin helper for Supabase Auth REST calls.
 // `apikey` identifies the project; `Authorization` identifies the signed-in user.
 async function supabaseFetch(path, { method = 'GET', body, accessToken } = {}) {
+  await loadLocalSettings(); // overlay config.js once, before building URLs
   const headers = {
-    apikey: SUPABASE_ANON_KEY,
+    apikey: settings.SUPABASE_ANON_KEY,
     'Content-Type': 'application/json',
   };
   if (accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
   }
 
-  const response = await fetch(`${SUPABASE_URL}${path}`, {
+  const response = await fetch(`${settings.SUPABASE_URL}${path}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined,
@@ -81,6 +92,13 @@ async function getSession() {
     return { email: session.email };
   }
 
+  // No config.js (local-only mode): nothing to refresh against. Report it
+  // plainly instead of clearing the session or throwing a fetch TypeError.
+  await loadLocalSettings();
+  if (!hasSupabaseConfig()) {
+    return { email: null, error: 'Supabase is not configured (no config.js) — local tracking still works. See README.' };
+  }
+
   try {
     // Supabase rotates refresh tokens, so we save the replacement if present.
     const data = await supabaseFetch('/auth/v1/token?grant_type=refresh_token', {
@@ -114,9 +132,16 @@ async function signIn() {
   // which Edge does not support and which this extension deliberately avoids.
   const redirectTo = chrome.identity.getRedirectURL();
 
+  // Without config.js there is no Supabase project to sign in to — say so
+  // clearly (local tracking/topics/score keep working regardless).
+  await loadLocalSettings();
+  if (!hasSupabaseConfig()) {
+    throw new Error('Sign-in needs config.js — copy config.example.js to config.js and fill in your Supabase URL/anon key (see README). Local tracking works without it.');
+  }
+
   // Supabase brokers the Google sign-in and redirects back to `redirectTo`
   // with session tokens in the URL fragment once Google is done.
-  const authorizeUrl = new URL(`${SUPABASE_URL}/auth/v1/authorize`);
+  const authorizeUrl = new URL(`${settings.SUPABASE_URL}/auth/v1/authorize`);
   authorizeUrl.searchParams.set('provider', 'google');
   authorizeUrl.searchParams.set('redirect_to', redirectTo);
   // Request a refresh token from Google so sign-in survives access-token expiry.

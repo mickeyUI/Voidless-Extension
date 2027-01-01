@@ -46,13 +46,12 @@
 // works before the migration — and automatically starts sending the extra
 // columns once the migration lands, with no code change.
 
-import * as config from './config.js';
-// Namespace import again (see tracker.js/labeler.js): config.js is the
-// user's gitignored local file; missing exports must not break the worker.
-const SUPABASE_URL =
-  typeof config.SUPABASE_URL === 'string' ? config.SUPABASE_URL.replace(/\/+$/, '') : '';
-const SUPABASE_ANON_KEY =
-  typeof config.SUPABASE_ANON_KEY === 'string' ? config.SUPABASE_ANON_KEY : '';
+// Settings are read LIVE from settings.js (see its header): config.js is an
+// optional, gitignored override that may not exist in a fresh clone, and
+// statically importing it used to abort this whole module graph. The loader
+// is awaited in supabaseRequest()/refreshAccessToken() before any URL is
+// built; with no config at all, sync simply reports "not configured".
+import { loadLocalSettings, settings } from './settings.js';
 
 // Label/context helpers shared with the popup engine.
 //   LABEL_SET       — the three valid labels (validates rows before upload)
@@ -164,9 +163,10 @@ async function readStoredSession() {
 // pair is written back preserving email/userId. HTTP errors get a `.status`
 // so callers can tell "token is dead" (4xx) from "network hiccup" (no status).
 async function refreshAccessToken(session) {
-  const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+  await loadLocalSettings(); // cached after first call; no-op with defaults
+  const response = await fetch(`${settings.SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
     method: 'POST',
-    headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+    headers: { apikey: settings.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
     body: JSON.stringify({ refresh_token: session.refreshToken }),
   });
   const data = await response.json().catch(() => ({}));
@@ -208,14 +208,15 @@ async function validAccessToken({ force = false } = {}) {
 // the token is refreshed and the SAME request retried once — the request is
 // idempotent by construction (upserts), so retrying is always safe.
 async function supabaseRequest(basePath, path, { method = 'GET', body, prefer } = {}) {
+  await loadLocalSettings(); // overlay config.js once, before building URLs
   const doFetch = async (token) => {
     const headers = {
-      apikey: SUPABASE_ANON_KEY,
+      apikey: settings.SUPABASE_ANON_KEY,
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     };
     if (prefer) headers.Prefer = prefer;
-    const response = await fetch(`${SUPABASE_URL}${basePath}${path}`, {
+    const response = await fetch(`${settings.SUPABASE_URL}${basePath}${path}`, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,
@@ -550,8 +551,9 @@ async function doSyncRun(reason) {
   if (!session?.email) return { ok: false, skipped: 'signed-out', counts };
   const email = session.email;
   await rememberAccount(email);
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-    errors.push('Supabase URL/anon key missing in config.js.');
+  await loadLocalSettings();
+  if (!settings.SUPABASE_URL || !settings.SUPABASE_ANON_KEY) {
+    errors.push('Supabase is not configured (no config.js) — see README to enable sync.');
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     errors.push('Offline.');

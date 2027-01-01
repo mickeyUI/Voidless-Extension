@@ -29,7 +29,10 @@
 // rewrites today's small bucket, never the whole history. At most
 // MAX_FINISHED_SESSIONS are kept; the oldest days are dropped whole.
 
-import * as config from './config.js';
+// Settings come LIVE from settings.js (see its header): config.js is an
+// optional gitignored override and may not exist in a fresh clone —
+// statically importing it here used to abort the whole worker at load.
+import { settings } from './settings.js';
 // Stage 3: the labeling pipeline (corrections → rules → cache → AI) lives in
 // labeler.js and is shared with the popup. The tracker only asks it to label
 // each finished record (and, best-effort, to upgrade it with AI right after).
@@ -46,15 +49,16 @@ import {
 // imports labeler.js only, never tracker.js, so there is no cycle.
 import { scheduleSyncSoon } from './sync.js';
 
-// NOTE: namespace import on purpose. config.js is the user's local, gitignored
-// file; older copies won't export IDLE_TIMEOUT_MINUTES yet. A named import of
-// a missing export would break the whole worker, while `config.X ?? default`
-// degrades gracefully to the 3-minute default.
-const configuredMinutes = Number(config.IDLE_TIMEOUT_MINUTES);
-const IDLE_TIMEOUT_MS =
-  Number.isFinite(configuredMinutes) && configuredMinutes > 0
+// Read the idle timeout at CALL time (not import time): background.js kicks
+// off loadLocalSettings() at startup, and an already-running worker may arm
+// its first alarm before a custom config.js has loaded. Falling back to the
+// 3-minute default keeps tracking working with no config file at all.
+function idleTimeoutMs() {
+  const configuredMinutes = Number(settings.IDLE_TIMEOUT_MINUTES);
+  return Number.isFinite(configuredMinutes) && configuredMinutes > 0
     ? configuredMinutes * 60_000
     : 3 * 60_000; // 3 minutes, the Stage 2 default
+}
 
 // --- Storage layout (chrome.storage.local keys) ----------------------------
 // 'supabaseSession'  — Stage 1 auth (owned by background.js, untouched here)
@@ -346,7 +350,7 @@ function scheduleAiUpgrade(record, ctx) {
 // less than that, the handler simply re-checks and re-arms (see onAlarmFired).
 function armIdleAlarm() {
   if (!current || current.videoPlaying) return;
-  const remainingMs = current.lastActivity + IDLE_TIMEOUT_MS - Date.now();
+  const remainingMs = current.lastActivity + idleTimeoutMs() - Date.now();
   const delayInMinutes = Math.max(remainingMs / 60_000, 0.5);
   chrome.alarms.create(IDLE_ALARM_NAME, { delayInMinutes });
 }
@@ -418,7 +422,7 @@ async function reconcileOnStartup() {
   const dangling = stored[OPEN_SESSION_KEY];
   if (dangling && typeof dangling.lastActivity === 'number') {
     const graceMs = dangling.videoPlaying ? VIDEO_RECOVERY_GRACE_MS : 0;
-    const stale = Date.now() - dangling.lastActivity > IDLE_TIMEOUT_MS + graceMs;
+    const stale = Date.now() - dangling.lastActivity > idleTimeoutMs() + graceMs;
     if (stale) {
       await finishOpenSession(dangling, 'restart_recovery', dangling.lastActivity);
     } else {
@@ -536,7 +540,7 @@ async function handleIdleStateChanged(state) {
 
 async function handleAlarmFired(alarm) {
   if (alarm.name !== IDLE_ALARM_NAME || !current || current.videoPlaying) return;
-  if (Date.now() - current.lastActivity >= IDLE_TIMEOUT_MS) {
+  if (Date.now() - current.lastActivity >= idleTimeoutMs()) {
     // End AT THE LAST INPUT — the time spent sitting idle is not counted.
     await endCurrentSession('idle', current.lastActivity);
   } else {
