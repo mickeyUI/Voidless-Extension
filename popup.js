@@ -21,6 +21,14 @@ import {
   removeOneOffTopic,
   setDailyTopicActive,
 } from './labeler.js';
+// Stage 4: sync status + attribution choice (storage-only helpers from
+// sync.js; the actual uploading runs in the background worker).
+import {
+  SYNC_NOW_MESSAGE,
+  SYNC_SOON_MESSAGE,
+  chooseAttribution,
+  loadSyncPanelState,
+} from './sync.js';
 
 // --- DOM refs ---
 const statusEl = document.getElementById('status');
@@ -36,6 +44,15 @@ const topicWordsEl = document.getElementById('topic-words');
 const topicAddButton = document.getElementById('topic-add');
 const sessionsListEl = document.getElementById('sessions-list');
 const sessionsEmptyEl = document.getElementById('sessions-empty');
+// Stage 4 refs: sync status line, attribution banner + its two choice
+// buttons, and the Sync-now / Daily-log shortcuts.
+const syncStatusEl = document.getElementById('sync-status');
+const attributionBannerEl = document.getElementById('attribution-banner');
+const attributionTextEl = document.getElementById('attribution-text');
+const attachUntaggedButton = document.getElementById('attach-untagged');
+const keepUntaggedLocalButton = document.getElementById('keep-untagged-local');
+const syncNowButton = document.getElementById('sync-now');
+const openLogButton = document.getElementById('open-log');
 
 // Compact button captions for the three labels (full words in `title`).
 const LABEL_BUTTON_TEXT = { productive: 'Prod', neutral: 'Neut', distracting: 'Distr' };
@@ -56,6 +73,109 @@ function fmtDuration(ms) {
   const rest = minutes % 60;
   return rest ? `${hours}h ${rest}m` : `${hours}h`;
 }
+
+// --- Stage 4: sync status, attribution banner, shortcuts ---
+// All uploading happens in the background worker (sync.js). The popup only
+// (a) displays state read from local storage, (b) records the user's
+// attribution choice, and (c) pokes the worker with messages. Opening the
+// popup and coming back online are both sync triggers (see Startup below).
+
+// Ask the worker to sync in ~30 s (coalesced). Used after quick local edits
+// (label fixes, topic toggles) so a burst of edits becomes one upload run.
+function pokeSyncSoon() {
+  chrome.runtime.sendMessage({ type: SYNC_SOON_MESSAGE }).catch(() => {});
+}
+
+// Ask the worker to sync right now and wait for its summary (used on open,
+// on Sync-now, and after choosing attribution so the UI can refresh).
+async function syncNow() {
+  try {
+    return await chrome.runtime.sendMessage({ type: SYNC_NOW_MESSAGE });
+  } catch {
+    return null; // worker busy/asleep — periodic alarm is the backstop
+  }
+}
+
+// Clock time for status stamps: "14:05".
+function fmtTime(timestamp) {
+  if (!timestamp) return '';
+  return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+// Render the sync line + (when needed) the attribution banner from storage.
+async function renderSync() {
+  const panel = await loadSyncPanelState();
+
+  if (!panel.email) {
+    syncStatusEl.textContent =
+      'Sign in to sync sessions, topics and label fixes across browsers (tracking keeps working offline meanwhile).';
+    attributionBannerEl.hidden = true;
+    syncNowButton.disabled = true;
+    return;
+  }
+  syncNowButton.disabled = false;
+
+  // Multi-account banner: untagged records upload NOTHING until the user
+  // picks one of the two options (sync.js enforces the same gate).
+  attributionBannerEl.hidden = !panel.needsDecision;
+  if (panel.needsDecision) {
+    attributionTextEl.textContent =
+      `More than one Google account has used Voidless in this browser. ` +
+      `${panel.untaggedCount} untagged session(s) were recorded signed-out, ` +
+      `so it is not clear whose they are. Nothing untagged uploads until you choose:`;
+    attachUntaggedButton.textContent = `Attach all untagged to ${panel.email}`;
+  }
+
+  const state = panel.syncState || {};
+  if (state.lastError) {
+    syncStatusEl.textContent =
+      `Sync problem: ${state.lastError}` +
+      `${state.nextRetryAt ? ` — retrying after ${fmtTime(state.nextRetryAt)}` : ''}` +
+      ` · ${panel.pendingCount} waiting`;
+  } else if (state.lastSuccessAt) {
+    syncStatusEl.textContent =
+      `Last synced ${fmtTime(state.lastSuccessAt)}` +
+      (panel.pendingCount ? ` · ${panel.pendingCount} waiting to sync` : '');
+  } else {
+    syncStatusEl.textContent = panel.pendingCount
+      ? `${panel.pendingCount} session(s) waiting to sync.`
+      : 'Not synced yet — sync runs automatically in the background.';
+  }
+}
+
+// Banner choice 1: attach every untagged record to the signed-in account
+// (stamped locally by chooseAttribution), then sync immediately.
+attachUntaggedButton.addEventListener('click', async () => {
+  await chooseAttribution('attach').catch(() => {});
+  await syncNow();
+  await renderSync().catch(() => {});
+});
+
+// Banner choice 2: keep untagged records on this device only (they stay
+// local until the account set changes and the user is asked again).
+keepUntaggedLocalButton.addEventListener('click', async () => {
+  await chooseAttribution('local').catch(() => {});
+  await renderSync().catch(() => {});
+});
+
+// Manual trigger: run a sync now and refresh the status line afterwards.
+syncNowButton.addEventListener('click', async () => {
+  syncNowButton.disabled = true;
+  await syncNow();
+  syncNowButton.disabled = false;
+  await renderSync().catch(() => {});
+});
+
+// Open the Stage 4 daily-log page (full tab; reads local storage directly,
+// so it works offline and signed out too).
+openLogButton.addEventListener('click', () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('log.html') });
+});
+
+// Browser back online while the popup is open → sync immediately.
+window.addEventListener('online', () => {
+  syncNow().then(() => renderSync().catch(() => {}));
+});
 
 // --- Sign-in (Stage 1, unchanged behavior) ---
 
@@ -109,6 +229,7 @@ async function renderTopics() {
     checkbox.checked = activeIds.has(topic.id);
     checkbox.addEventListener('change', async () => {
       await setDailyTopicActive(todayKey, topic.id, checkbox.checked).catch(() => {});
+      pokeSyncSoon(); // Stage 4: today's choice mirrors to topics.is_active
       await renderTopics();
     });
     const text = document.createElement('span');
@@ -157,6 +278,7 @@ async function renderTopics() {
     remove.title = 'Delete topic';
     remove.addEventListener('click', async () => {
       await deleteStandingTopic(topic.id).catch(() => {});
+      pokeSyncSoon(); // Stage 4: sync archives the deleted topic remotely
       await renderTopics();
     });
 
@@ -183,6 +305,7 @@ topicAddButton.addEventListener('click', async () => {
   }
   topicNameEl.value = '';
   topicWordsEl.value = '';
+  pokeSyncSoon(); // Stage 4: new standing topic uploads (words included once migrated)
   await renderTopics();
 });
 
@@ -193,6 +316,9 @@ topicAddButton.addEventListener('click', async () => {
 async function fixLabel(record, label) {
   try {
     await applyCorrection(record, label);
+    // Stage 4: the correction + relabeled sessions upload shortly (dirty
+    // tracking in sync.js spots the changed labels automatically).
+    pokeSyncSoon();
   } catch (error) {
     statusEl.textContent = `Could not save label: ${error.message}`;
   }
@@ -290,31 +416,57 @@ async function renderSessions() {
 }
 
 // The tracker appends sessions while the popup is open; refresh the list
-// (coalesced, since storage writes can arrive in bursts).
+// (coalesced, since storage writes can arrive in bursts). Stage 4: sync
+// state changes (a background run finishing, a new account appearing) also
+// refresh the sync section, on its own coalescing timer.
 let renderTimer = null;
+let syncRenderTimer = null;
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  const relevant = Object.keys(changes).some(
+  const keys = Object.keys(changes);
+
+  const sessionsRelevant = keys.some(
     (key) => key === 'openSession' || key.startsWith('sessions:')
   );
-  if (!relevant || renderTimer) return;
-  renderTimer = setTimeout(() => {
-    renderTimer = null;
-    renderSessions().catch(() => {});
-  }, 150);
+  if (sessionsRelevant && !renderTimer) {
+    renderTimer = setTimeout(() => {
+      renderTimer = null;
+      renderSessions().catch(() => {});
+    }, 150);
+  }
+
+  const syncRelevant = keys.some((key) =>
+    ['syncState', 'knownAccounts', 'attributionDecision', 'supabaseSession'].includes(key)
+  );
+  if (syncRelevant && !syncRenderTimer) {
+    syncRenderTimer = setTimeout(() => {
+      syncRenderTimer = null;
+      renderSync().catch(() => {});
+    }, 150);
+  }
 });
 
 // --- Startup ---
 
 renderTopics().catch(() => {});
 renderSessions().catch(() => {});
+renderSync().catch(() => {});
+
+// Stage 4 trigger: opening the popup syncs now (signed-out is a no-op in
+// the worker). Refresh the status line when the run finishes.
+syncNow().then(() => renderSync().catch(() => {}));
 
 // Backfill: records still waiting on the AI (finished signed-out, AI failed,
 // or the worker slept mid-request) get judged now — signed-in only, capped
-// inside labeler.js. Re-render afterwards if anything changed.
+// inside labeler.js. Re-render afterwards if anything changed, and sync
+// again so freshly upgraded labels upload too (sync.js folds a second
+// request into the running one if needed — nothing is lost).
 backfillPendingLabels()
-  .then((result) => {
-    if (result && result.labeled > 0) return renderSessions();
-    return undefined;
+  .then(async (result) => {
+    if (result && result.labeled > 0) {
+      await renderSessions();
+      await syncNow();
+      await renderSync();
+    }
   })
   .catch(() => {});
