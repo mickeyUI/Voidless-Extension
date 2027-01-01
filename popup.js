@@ -29,11 +29,17 @@ import {
   chooseAttribution,
   loadSyncPanelState,
 } from './sync.js';
+// Stage 6: pure score math (score.js has no UI/storage code — see its
+// header). The popup only loads this week's records and displays results.
+import { scoreForRecords, weekDayKeys, weekKeyForTimestamp } from './score.js';
 
 // --- DOM refs ---
 const statusEl = document.getElementById('status');
 const signInButton = document.getElementById('sign-in');
 const todayTotalEl = document.getElementById('today-total');
+// Stage 6: current-week percentage line (always visible, empty-state text
+// when the week has no finished sessions yet).
+const weekScoreEl = document.getElementById('week-score');
 const todayTopicsEl = document.getElementById('today-topics');
 const oneoffInputEl = document.getElementById('oneoff-input');
 const oneoffAddButton = document.getElementById('oneoff-add');
@@ -72,6 +78,13 @@ function fmtDuration(ms) {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
   return rest ? `${hours}h ${rest}m` : `${hours}h`;
+}
+
+// Stage 6: one-decimal percentage for display, e.g. 62.5%. Grades (where
+// shown, on the log page) always come from the exact ratio in score.js,
+// never from this rounded string — see gradeForRatio there.
+function fmtPercent(ratio) {
+  return ratio === null || ratio === undefined ? '—' : `${(ratio * 100).toFixed(1)}%`;
 }
 
 // --- Stage 4: sync status, attribution banner, shortcuts ---
@@ -367,6 +380,36 @@ function buildSessionRow(record) {
   return row;
 }
 
+// Stage 6: render THIS week's percentage (no weekly letter grade — that
+// decision is Stage 6 spec; the overall grade lives on the log page).
+// Reads only this week's day buckets (Monday..today), so it stays light.
+// Scores are recomputed from the stored records on every render — there is
+// no cached score to invalidate, so label fixes and AI upgrades (which
+// patch the records) are reflected immediately. 'ai-pending' records count
+// at their provisional neutral value until their label changes.
+async function renderWeekScore() {
+  const now = Date.now();
+  const weekKey = weekKeyForTimestamp(now);
+  const todayKey = localDayKey(now);
+  // Bucket keys for Monday..today of the current week (future days of this
+  // week cannot have buckets yet, and reading them would be wasted work).
+  const dayKeys = weekDayKeys(weekKey).filter((key) => key <= todayKey);
+  const bucketKeys = dayKeys.map((key) => `sessions:${key}`);
+  const stored = await chrome.storage.local.get(bucketKeys);
+  const records = bucketKeys.flatMap((key) => (Array.isArray(stored[key]) ? stored[key] : []));
+
+  const score = scoreForRecords(records);
+  if (score.totalMs <= 0) {
+    // Clear empty state: the week exists, it just has no finished time yet.
+    weekScoreEl.textContent =
+      'This week (in progress): no finished sessions yet — your percentage appears here once a session ends.';
+    return;
+  }
+  weekScoreEl.textContent =
+    `This week (in progress): ${fmtPercent(score.ratio)} · ` +
+    `${fmtDuration(score.productiveMs)} productive of ${fmtDuration(score.totalMs)} active`;
+}
+
 // Read today's finished bucket (+ the still-open session, shown read-only)
 // and render rows + the totals line. Latest first, capped for display.
 async function renderSessions() {
@@ -413,6 +456,12 @@ async function renderSessions() {
   }
 
   sessionsEmptyEl.hidden = finished.length > 0 || !!open;
+
+  // Stage 6: refresh the current-week percentage alongside today's list.
+  // Every path that re-renders sessions (label fixes, tracker appends,
+  // backfill upgrades) funnels through here, so the score can never go
+  // stale relative to the records on screen.
+  await renderWeekScore().catch(() => {});
 }
 
 // The tracker appends sessions while the popup is open; refresh the list

@@ -78,6 +78,36 @@
       #totals {
         margin: 0 0 10px;
       }
+      /* Stage 6 weekly report typography + clickable past-week rows. */
+      h3 {
+        margin: 14px 0 6px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #c9c9d8;
+      }
+      #week-title {
+        font-size: 15px;
+        font-weight: 600;
+        margin: 0 0 2px;
+      }
+      #week-report p {
+        margin: 2px 0;
+      }
+      #week-report li {
+        padding: 3px 0;
+        font-size: 13px;
+      }
+      #past-weeks button {
+        display: block;
+        width: 100%;
+        text-align: left;
+        background: transparent;
+        border: 1px solid #23232f;
+        font-weight: 400;
+      }
+      #past-weeks button:hover:not(:disabled) {
+        background: #26263a;
+      }
       ul {
         list-style: none;
         margin: 0;
@@ -155,6 +185,30 @@
       <!-- Selected day heading + per-label totals. -->
       <p id="day-title"></p>
       <p id="totals" class="muted"></p>
+
+      <!-- Stage 6: weekly report for the SELECTED DAY'S week (Monday-start,
+           local time). Weeks show a percentage only; the letter grade is
+           the OVERALL all-time grade below it. The current week is marked
+           "in progress". Past weeks link back into the day view. -->
+      <h2>Weekly report</h2>
+      <div id="week-report">
+        <p id="week-title"></p>
+        <p id="week-score-line" class="muted"></p>
+        <p id="overall-line" class="muted"></p>
+        <p id="week-delta" class="muted"></p>
+
+        <h3>Top distracting sources</h3>
+        <ul id="top-distracting"></ul>
+        <p id="top-distracting-empty" class="muted" hidden>No distracting time this week.</p>
+
+        <h3>Worst days</h3>
+        <ul id="worst-days"></ul>
+        <p id="worst-days-empty" class="muted" hidden>No distracting time this week.</p>
+
+        <h3>Weeks with data</h3>
+        <ul id="past-weeks"></ul>
+        <p id="past-weeks-empty" class="muted" hidden>No finished sessions recorded yet — browse a few sites and your first week will appear here.</p>
+      </div>
 
       <h2>Sessions</h2>
       <ul id="sessions-list"></ul>
