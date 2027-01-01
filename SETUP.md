@@ -142,7 +142,7 @@ In the popup:
 
 - **Standing topics** — your long-term interests. Give each a name and search words (e.g. name `Programming`, words `javascript, coding, python`).
 - **Today's topics** — tick which standing topics are active today (today's "goals"), and/or add **one-off words** that only apply to today (they vanish tomorrow).
-- **Today's sessions** — each finished session shows its duration, its label, and a small source tag (`correction` = you fixed it, `rule` = built-in rule, `cache`/`ai`, `pending` = waiting for AI). The three buttons set the label; your choice is remembered for that site — or, on YouTube, **for that channel only** — and past sessions from the same site/channel are relabeled too.
+- **Today's sessions** — each finished session shows its duration, its label, and a small source tag (`correction` = you fixed it, `rule` = built-in rule, `cache`/`ai`, `pending` = waiting for AI). The three buttons set the label; your choice is remembered for that site (`www.`/`m.` variants count as the same site; other subdomains are separate) — or, on YouTube, **for that channel only** — and past sessions from the same site/channel are relabeled too.
 
 How a label is decided, in order: your corrections → built-in rules (topic-word match in the title/URL; known dev/learning sites like GitHub/Stack Overflow/MDN count as productive while a topic is active; known entertainment/social sites count as distracting when nothing matches) → cached AI answers → AI. A YouTube video is only ever "productive" when it matches an active topic or you corrected its channel; otherwise the AI (or neutral, when signed out / AI unavailable) decides between distracting and neutral. Signed out still gives you corrections, rules, and cache — only AI is skipped.
 
